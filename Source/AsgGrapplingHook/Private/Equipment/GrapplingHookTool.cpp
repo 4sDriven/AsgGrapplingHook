@@ -47,7 +47,7 @@ static constexpr float WristMaxRange = 10000.f;         // 100 m
 static constexpr float WristFireSpeed = 10000.f;        // 100 m/s for the first 50 m
 static constexpr float WristFireBoostDistance = 5000.f; // accelerate after 50 m
 static constexpr float WristFireBoostSpeed = 20000.f;   // 200 m/s beyond 50 m
-static constexpr float WristPullSpeed = 3000.f;         // 30 m/s
+static constexpr float WristPullSpeed = 3500.f;         // 35 m/s
 static constexpr float WristRetractSpeed = 10000.f;     // 100 m/s within 50 m
 static constexpr float WristRetractDistanceCap = 5000.f; // retract duration capped at 50 m / 100 m/s = 0.5 s
 static constexpr float WristArriveDistance = 140.f;     // stop pulling near anchor
