@@ -186,6 +186,55 @@ def add_arc_sector(mesh, cx, cy, z0, z1, r_in, r_out, a0_deg, a1_deg, mat, seg=2
         mesh.convex_face([P(a, r_in, z0), P(a, r_out, z0), P(a, r_out, z1), P(a, r_in, z1)], mat, cen)
 
 
+def add_notched_slab(mesh, x0, x1, inner_y, side, depth_out, z0, z1, notches, mat, seg=14):
+    """Top slab (z0..z1) over a solid lower box; footprint x in [x0,x1], v in [0,depth_out] with
+    y = inner_y + side*v, minus circular bites of radius rc centred on the inner edge (inner_y) at
+    the given x positions. Used to cut a round clearance around rail screws so the screw is exposed."""
+    def P(u, v, z):
+        return np.array([u, inner_y + side * v, z])
+
+    vmax = depth_out
+
+    def slab_rect(xa, xb):
+        if xb - xa < 1e-6:
+            return
+        cc = P((xa + xb) * 0.5, vmax * 0.5, (z0 + z1) * 0.5)
+        mesh.convex_face([P(xa, 0, z1), P(xb, 0, z1), P(xb, vmax, z1), P(xa, vmax, z1)], mat, cc)
+        mesh.convex_face([P(xa, vmax, z0), P(xb, vmax, z0), P(xb, vmax, z1), P(xa, vmax, z1)], mat, cc)
+        mesh.convex_face([P(xa, 0, z0), P(xb, 0, z0), P(xb, 0, z1), P(xa, 0, z1)], mat, cc)
+        mesh.convex_face([P(xa, 0, z0), P(xa, vmax, z0), P(xa, vmax, z1), P(xa, 0, z1)], mat, cc)
+        mesh.convex_face([P(xb, 0, z0), P(xb, vmax, z0), P(xb, vmax, z1), P(xb, 0, z1)], mat, cc)
+
+    notches = sorted(notches, key=lambda nd: nd[0])
+    cursor = x0
+    for xs, rc in notches:
+        a = max(x0, xs - rc); b = min(x1, xs + rc)
+        if a > cursor + 1e-6:
+            slab_rect(cursor, a)
+        for i in range(seg):
+            ua = a + (b - a) * i / seg
+            ub = a + (b - a) * (i + 1) / seg
+            va = math.sqrt(max(0.0, rc * rc - (ua - xs) ** 2))
+            vb = math.sqrt(max(0.0, rc * rc - (ub - xs) ** 2))
+            cc = P((ua + ub) * 0.5, (min(va, vb) + vmax) * 0.5 + 0.02, (z0 + z1) * 0.5)
+            # top + outer wall + end walls
+            mesh.convex_face([P(ua, va, z1), P(ub, vb, z1), P(ub, vmax, z1), P(ua, vmax, z1)], mat, cc)
+            mesh.convex_face([P(ua, vmax, z0), P(ub, vmax, z0), P(ub, vmax, z1), P(ua, vmax, z1)], mat, cc)
+            mesh.convex_face([P(ua, va, z0), P(ua, vmax, z0), P(ua, vmax, z1), P(ua, va, z1)], mat, cc)
+            mesh.convex_face([P(ub, vb, z0), P(ub, vmax, z0), P(ub, vmax, z1), P(ub, vb, z1)], mat, cc)
+            # concave notch wall: face must look toward the notch axis (into the empty pocket)
+            q = [P(ua, va, z0), P(ub, vb, z0), P(ub, vb, z1), P(ua, va, z1)]
+            axis_pt = P(xs, 0.0, (z0 + z1) * 0.5)
+            nrm = np.cross(q[1] - q[0], q[2] - q[0])
+            if np.dot(nrm, axis_pt - q[0]) < 0:
+                q = list(reversed(q))
+            radial = norm(P((ua + ub) * 0.5, (va + vb) * 0.5, 0.0) - P(xs, 0.0, 0.0))
+            mesh.face(q, mat, [norm(radial * -1.0)] * 4)
+        cursor = b
+    if cursor < x1 - 1e-6:
+        slab_rect(cursor, x1)
+
+
 def add_tri_prism(mesh, pts2d, z0, z1, mat, center):
     bot = [np.array([p[0], p[1], z0]) for p in pts2d]
     top = [np.array([p[0], p[1], z1]) for p in pts2d]
@@ -401,8 +450,15 @@ for side in (1, -1):
     add_box(hand, (5.65, side * (5.34 + extra), 0.46), (7.55, 0.62, 1.62), 0.30, 'Yellow')
     add_box(hand, (5.55, side * (5.04 + extra), 1.22), (4.25, 0.56, 0.24), 0.10, 'BlackRubber')
     for xs in (2.35, 8.55):
-        add_box(hand, (xs, side * (5.35 + extra), 0.48), (1.10, 0.66, 1.68), 0.24, 'YellowBright')
-        add_screw(hand, (xs, side * (5.02 + extra), 1.20), (0, 0, 1), r=0.31, h=0.13, mat='Steel', angle_deg=25 * side + xs * 4)
+        # Bright yellow block with a round bite cut around the rail screw (radius 0.50 around the screw axis):
+        # the top 0.045 layer is removed inside the circle so the screw sits exposed in the cut-out instead of
+        # clipping through the yellow block. The screw base sits just above the yellow plate top (1.27).
+        ys_screw = side * (5.02 + extra)
+        z_floor = 1.275
+        add_obox(hand, np.array([xs, ys_screw + side * 0.33, (-0.36 + z_floor) * 0.5]), X, Y, Z,
+                 (0.55, 0.33, (z_floor + 0.36) * 0.5), 'YellowBright')
+        add_notched_slab(hand, xs - 0.55, xs + 0.55, ys_screw, side, 0.66, z_floor, 1.32, [(xs, 0.50)], 'YellowBright')
+        add_screw(hand, (xs, ys_screw, z_floor), (0, 0, 1), r=0.31, h=0.13, mat='Steel', angle_deg=25 * side + xs * 4)
     for xs in (4.0, 5.6, 7.2):
         add_box(hand, (xs, side * (5.39 + extra), 1.12), (0.72, 0.22, 0.52), 0.12, 'WarningBlack')
     knob6(hand, (2.55, side * (5.43 + extra), 0.34), (0, side, 0), 0.92, 1.32, cap_side=1, body='BlackMetal', ring='Gunmetal', center_mat='YellowBright')
@@ -412,8 +468,9 @@ for side in (1, -1):
 
 # No dorsal plates/struts/spine/knuckle caps: the glove back and knuckles stay completely unobstructed (no clipping at the knuckles).
 
-# damper rod on +Y side (follows the outboard rail); the coil spring itself is a separate mesh (SM_WristSpringV4)
-add_cyl(hand, (2.45, 5.38, 1.25), (9.05, 5.38, 1.25), 0.30, 0.30, 24, 'Gunmetal', cap_mat='Gunmetal')
+# damper rod on +Y side (follows the outboard rail); lowered into the rail body so it no longer runs visibly through
+# the coil spring when the hook is stowed (it used to look like a rope threading the spring); spring itself is separate.
+add_cyl(hand, (2.45, 5.35, 0.75), (9.05, 5.35, 0.75), 0.30, 0.30, 24, 'Gunmetal', cap_mat='Gunmetal')
 # fixed front spring socket on the fist side (front end of the spring stays seated here; rear end + rear seat slide back)
 add_cyl(hand, (8.30, 5.38, 1.25), (8.62, 5.38, 1.25), 0.82, 0.86, 28, 'Gunmetal', cap_mat='Gunmetal')
 add_cyl(hand, (8.55, 5.38, 1.25), (8.72, 5.38, 1.25), 0.88, 0.88, 28, 'BlackMetal', cap_mat='BlackMetal')

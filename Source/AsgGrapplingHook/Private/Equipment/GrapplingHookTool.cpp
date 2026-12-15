@@ -653,7 +653,9 @@ void AGrapplingHookTool::BuildWristVisual(AFGCharacterPlayer* Character)
 	WristMuzzle = NewObject<USceneComponent>(this, TEXT("WristMuzzle"));
 	WristMuzzle->SetMobility(EComponentMobility::Movable);
 	WristMuzzle->SetupAttachment(WristVisualRoot);
-	WristMuzzle->SetRelativeLocation(FVector(4.75f, 5.15f, 0.95f));
+	// Rope anchor lowered below the coil spring/socket (rope visual half-width is 1.0cm); at the old z=0.95
+	// the rope ran straight through the coil spring on the +Y rail while firing/retracting.
+	WristMuzzle->SetRelativeLocation(FVector(4.75f, 5.15f, -0.70f));
 	WristMuzzle->RegisterComponent();
 
 	WristClawOpenAlpha = 0.f;

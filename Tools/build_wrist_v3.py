@@ -66,11 +66,47 @@ class Mesh:
         Path(path).write_text('\n'.join(lines) + '\n', encoding='ascii')
 
 
+# Subtle edge/corner weathering: some chamfer quads and corner triangles get a close worn/grime palette
+# colour (existing M_WristV4_* materials), deterministic per box so rebuilds are identical.
+EDGE_WEAR = {
+    'Yellow': [('YellowDark', 0.60), ('YellowBright', 0.40)],
+    'YellowBright': [('Yellow', 0.55), ('YellowDark', 0.45)],
+    'YellowDark': [('Yellow', 0.60), ('BlackMetal', 0.40)],
+    'BlackRubber': [('BlackMetal', 1.0)],
+    'BlackMetal': [('Gunmetal', 0.60), ('SteelDark', 0.40)],
+    'Gunmetal': [('SteelDark', 0.50), ('Steel', 0.50)],
+    'Steel': [('SteelDark', 0.55), ('SteelBright', 0.45)],
+    'SteelBright': [('Steel', 0.65), ('SteelDark', 0.35)],
+    'SteelDark': [('Gunmetal', 0.55), ('Steel', 0.45)],
+    'WarningBlack': [('Gunmetal', 0.60), ('YellowDark', 0.40)],
+    'DarkPanel': [('DarkPanelEdge', 1.0)],
+    'DarkPanelEdge': [('Gunmetal', 1.0)],
+    'OrangeHot': [('YellowDark', 1.0)],
+}
+
+
 def add_box(mesh, center, size, bevel, mat):
+    import zlib
     c = np.asarray(center, float)
     h = np.asarray(size, float) / 2.0
     b = min(float(bevel), float(h.min()) * 0.45)
     axes = [X, Y, Z]
+    _seed = zlib.crc32(('%.2f,%.2f,%.2f|%.2f,%.2f,%.2f|%s' % (c[0], c[1], c[2], size[0], size[1], size[2], mat)).encode())
+
+    def edge_mat(key, chance):
+        opts = EDGE_WEAR.get(mat)
+        if not opts or b <= 1e-4:
+            return mat
+        hsh = zlib.crc32(key.encode(), _seed)
+        if (hsh % 1000) >= int(chance * 1000):
+            return mat
+        r = ((hsh >> 10) % 1000) / 1000.0
+        acc = 0.0
+        for m, w in opts:
+            acc += w
+            if r <= acc:
+                return m
+        return opts[-1][0]
     for a in range(3):
         u, w = [i for i in range(3) if i != a]
         for s in (-1, 1):
@@ -93,7 +129,7 @@ def add_box(mesh, center, size, bevel, mat):
                     p1s.append(p1); p2s.append(p2)
                 # cyclic order around the chamfer rectangle (previous order was a bow-tie: half the tris faced inward)
                 pts = [p1s[0], p2s[0], p2s[1], p1s[1]]
-                mesh.convex_face(pts, mat, c)
+                mesh.convex_face(pts, edge_mat('E%d%d%d%d' % (a, bax, sa, sb), 0.42), c)
     for sx in (-1, 1):
         for sy in (-1, 1):
             for sz in (-1, 1):
@@ -104,7 +140,7 @@ def add_box(mesh, center, size, bevel, mat):
                     for k in range(3):
                         p[k] += sg[k] * (h[k] if k == a else (h[k] - b))
                     pts.append(p)
-                mesh.convex_face(pts, mat, c)
+                mesh.convex_face(pts, edge_mat('C%d%d%d' % (sx, sy, sz), 0.30), c)
 
 
 def add_face_quad(mesh, p0, p1, p2, p3, mat, double=False):
