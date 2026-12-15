@@ -42,6 +42,8 @@ namespace GrappleViewmodelMotion
 {
 	constexpr float JumpStartDuration = 17.f / 30.f;
 	constexpr float AirLoopDuration = 59.f / 30.f;
+	/** Equip gesture (reference: RebargunEquip_01, 16 frames @ 30 fps). */
+	constexpr float EquipDuration = 16.f / 30.f;
 
 	/** Zero-mean running/sprinting bob curve; Phase wraps every 1.0. */
 	FGrappleViewmodelOffset SampleRun(float Phase, bool bSprint);
@@ -51,4 +53,7 @@ namespace GrappleViewmodelMotion
 
 	/** Airborne / natural falling hold loop (Phase wraps every 1.0). */
 	FGrappleViewmodelOffset SampleAirLoop(float Phase);
+
+	/** Equip raise gesture (0 .. EquipDuration); zero at the end (idle base pose). */
+	FGrappleViewmodelOffset SampleEquip(float Age);
 }

@@ -1,85 +1,31 @@
-Get mod from SMR: [https://ficsit.app/mod/AsgGrapplingHook](https://ficsit.app/mod/AsgGrapplingHook)
+# 钩爪护臂（Grapple Bracer）
 
----
-  
-<br>
+基于 [Asdolg 的 Satisfactory-AsgGrapplingHook](https://github.com/AsdolgTheMaker/Satisfactory-AsgGrapplingHook) 改造的《幸福工厂》腕部钩爪 mod（DRG 风格第一人称腕甲）。
 
-## 🪢What is this?
+- 玩法：手部装备槽装备，按住左键发射钩爪并拉向命中点，到点后挂住；松左键落下并收回。
+- 射程 100 m，拉人 35 m/s；飞行中无重力不继承速度，命中前松手直接收回。
+- 只保留左键操作；旧版的 E/R 伸缩、MAM 升级树、设置面板已移除。
+- 仅单人游玩可用：其他玩家视角（3P）和联机同步未实现，暂不支持多人/专用服务器。
 
-This mod adds a new tool - **Grappling Hook**, or Grapple for short. Grapple can be used to attach yourself with a rope to a surface, and then swing around that point. That's pretty much it. While it doesn't sound like a big change, this gives a lot of movement freedom along all three dimensions, be it on natural environment or among base buildings.
+## 解锁与制作
 
----
+- HUB 里程碑：**Tier 4**，成本 10 强化铁板 + 200 螺丝 + 100 电线 + 2 转子。
+- 装备车间 / 制造机配方：5 强化铁板 + 120 螺丝 + 20 电线 + 1 转子。
 
-### 💡 How to unlock and craft it?
+## 操作
 
-You need to complete a new milestone called **Grappling Hook** under **Tier 2** in **HUB**. After that, the new tool will be craftable in **Equipment Workshop** and in **Manufacturer** (under **Tools** category).
+- 按住左键：发射钩爪 → 牵引拉近 → 到达后挂住（不掉落）。
+- 挂住时松开左键：解除牵引并收回。
+- 切走、卸下、建造、载具等状态会自动断开并保留当前速度。
+- 准星：装备时恒显示白环 + 三白楔；射线 100 m 内命中有可钩物时变成白橙交替六楔环。
 
----
+## 音效与致谢
 
-### ✋ How to use it?
+- **Fire**：游戏原版射棒枪发射音（`Play_T_RebarGun_Fire`）。
+- **Retract / pull reel loop**：*FISHING REEL_Heavy Fishing Reel Sound Effect (SFX).wav* by **GuntherDorksen**, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), source: https://freesound.org/s/328060/ （已裁剪为无缝循环，运行时随机音高）。
+- **Reset ding**：*GUNMech_M1 GARAND CLIP EJECT_MP.wav* by **MPierluissi**, CC0, source: https://freesound.org/s/460848/ （已裁剪）。
+- 原版 mod：**Asdolg** — https://github.com/AsdolgTheMaker/Satisfactory-AsgGrapplingHook （原仓库未附许可证；本改版版权与再分发事宜以原作者为准）。
 
-Equip it in hands like any other tool. Cable physics are implemented in arcade way - this holds barely any realism, but designed to give movement freedom. As in, *you still have full air control while hanging on the cable, and retracting cable gives fairly large velocity change*.
+## 源码
 
-* #####  **Input**
-
-Use **primary fire (LMB)** to shoot a hook with a cable somewhere. After it hits something, tension force will not allow you to go away from the hook, if cable is tense. You can **extend (E)** to loose the cable down, and **retract (R)** to tense it up and pull yourself closer.  
-These keys can be changed in Keybindings settings (there's a new category **Grappling Hook**).
-
-Default controls for gamepad - **shoot (RT), retract (X), extend (B).**
-
-* ##### **Aim assist**
-
-![Crosshair highlight appears when your aim target is within grapple's reach](https://raw.githubusercontent.com/AsdolgTheMaker/ExternalResources/refs/heads/main/Satisfactory/AsgGrapplingHook/CrosshairHighlightExample.png)  
-
-There is a little blue indicator around crosshair that shows up when grapple will hit something if shot right now.
-
-* ##### **Upgrades**
-Check out the new MAM research tree to unlock upgrades that will further empower grapple's functionality.
-
-<img src="https://raw.githubusercontent.com/AsdolgTheMaker/ExternalResources/refs/heads/main/Satisfactory/AsgGrapplingHook/AsgGrapplingHook_MAM.png" alt="New MAM research tree" width="700" height="393" border="10" />
-Last tier upgrades are overpowered - and I don't regret anything (that's endgame stuff anyway though).
-
-* ##### **Length-o-meter**
-
-![Length-o-meter displays percentage of how much your rope is used](https://raw.githubusercontent.com/AsdolgTheMaker/ExternalResources/refs/heads/main/Satisfactory/AsgGrapplingHook/LengthometerExample.png)  
-
-There is a little measure display at the back of the tool. It shows how much length of the rope you have already extended. Maximum rope length limit is 60m. Default length is the distance at which you was located from the hook when it hit something, then you can **retract (R)** and **extend (E)** it manually. 
-
-General advice is to retract cable if you want to build up velocity, and extend it if you want to slow down.
-
----
-
-
-### 🧑‍🤝‍🧑🧑🏽‍🤝‍🧑🏿🧑🏼‍🤝‍🧑🏻 Multiplayer
-
-<u>Fully supported, including dedicated servers.</u>
-
----
-
-### ❓ F.A.Q.
-
-* **Q:** I unlocked MAM upgrade, but reeling speed is too strong / cable length is too big! How to revert the research?!<br>
-**A:** Those values are configurable per player - open your inventory and look for a gear icon on an **equipped** tool. There, you will find sliders allowing to tweak the values between the base minimums and currently researched limits.
-
-* **Q:** Does this do any damage to enemies?<br>
-**A:** It does, but very small amount. You *can* use it as a weapon, but a very uneffective one.
-
-* **Q:** When I'm on the ground, tension force is significally weaker.<br>
-**A:** Yeah, partially intended. The cause for this is when you stand on the ground, you have friction applied to your movement, so any velocity change is way less significant. I left this in as another way to control the grapple. Think about it like you are resisting the force by stomping yourself into the ground. And if you want the tension force to start affecting you fully - just jump, there is no friction in the air.
-
-* **Q:** Can I pull anything to myself with the grapple?<br>
-**A:** No, tension force affects only the player who is using the tool. So items or creatures will be unaffected. But they will affect you - as in, if you shoot grapple into a creature, tension force will follow its movement. But be aware about the previous paragraph - ground friction will not allow you to just slide behind someone without jumping.
-
-* **Q:** But does it at least let you pull towards the mobs?<br>
-**A:** Yes! Grapple is implemented as a sticky projectile, so it will attach to any movable surface (but not conveyor belts).
-
-* **Q:** Is this cheating?<br>
-**A:** Eh, maybe it can feel like that to someone. First of all, it's very easy to accidentally kill yourself while using it (but really, just gotta get some 10 minutes experience with it, and dying becomes a very rare occastion). To me, it's fun to explore this way, because I love swinging around on a rope in games in general. I think this love was ignited by Worms series when I was a kid. And now it reached Satisfactory.
-
----
-
-### 🗈 Feedback & Reports
-
-If there is something you want to ask or report, please reach out to **@asdolg** in [Satisfactory Modding Discord server](https://discord.gg/R85q7SrtUD).
-
-If the mod is broken due to game's update and I don't respond in a month, feel free to take over to maintain/update.
+https://github.com/4sDriven/AsgGrapplingHook

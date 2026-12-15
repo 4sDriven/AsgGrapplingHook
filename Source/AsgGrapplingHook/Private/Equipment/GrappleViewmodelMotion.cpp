@@ -102,6 +102,26 @@ static const FGrappleMotionKey GAirLoopKeys[] =
 	{ 0.9375f, -1.5721f, 1.1560f, 0.2452f, -9.2357f, -10.9934f, -2.4931f },
 };
 
+static const FGrappleMotionKey GEquipKeys[] =
+{
+	{ 0.0000f, -49.8218f, 18.4514f, -44.8754f, 72.9354f, 16.9562f, 30.3029f },
+	{ 0.0667f, -11.3536f, 10.2347f, -7.9630f, 36.5466f, 40.0868f, 39.2643f },
+	{ 0.1333f, -9.0884f, 9.7531f, -5.0257f, 36.0265f, 39.9449f, 46.0163f },
+	{ 0.2000f, -8.6982f, 9.0998f, -3.6570f, 35.8733f, 39.8878f, 48.0375f },
+	{ 0.2667f, -5.3679f, 7.7556f, -0.8233f, 29.0411f, 33.4417f, 42.7304f },
+	{ 0.3333f, -2.7102f, 6.4518f, 0.8385f, 16.4634f, 22.2166f, 33.7359f },
+	{ 0.4000f, -2.2976f, 3.6779f, 0.6731f, 0.1644f, 9.7266f, 25.6530f },
+	{ 0.4667f, -2.3735f, 1.3516f, 0.1077f, -10.1310f, 1.3626f, 17.9732f },
+	{ 0.5333f, -2.8735f, 1.0199f, -0.1469f, -8.4013f, -0.0451f, 11.8210f },
+	{ 0.6000f, -2.3628f, 0.7501f, -0.2906f, -4.9986f, -0.9914f, 6.5484f },
+	{ 0.6667f, -1.8481f, 0.5109f, -0.2723f, -1.0893f, -1.5558f, 2.1645f },
+	{ 0.7333f, -1.3345f, 0.3059f, -0.0600f, 2.1311f, -1.8220f, -0.8386f },
+	{ 0.8000f, -0.8636f, 0.1944f, 0.1478f, 3.4699f, -1.8875f, -1.9528f },
+	{ 0.8667f, -0.4879f, 0.1493f, 0.1603f, 2.9284f, -1.5938f, -1.6465f },
+	{ 0.9333f, -0.2192f, 0.0830f, 0.1038f, 1.7367f, -0.9470f, -0.9735f },
+	{ 1.0000f, -0.0556f, 0.0247f, 0.0338f, 0.5448f, -0.2992f, -0.3015f },
+};
+
 	FGrappleViewmodelOffset SampleKeys(const FGrappleMotionKey* Keys, int32 Count, float Phase, bool bLoop)
 	{
 		FGrappleViewmodelOffset Out;
@@ -153,4 +173,10 @@ FGrappleViewmodelOffset GrappleViewmodelMotion::SampleAirLoop(float Phase)
 {
 	Phase = Phase - FMath::FloorToFloat(Phase);
 	return SampleKeys(GAirLoopKeys, UE_ARRAY_COUNT(GAirLoopKeys), Phase, true);
+}
+
+FGrappleViewmodelOffset GrappleViewmodelMotion::SampleEquip(float Age)
+{
+	const float Phase = FMath::Clamp(Age / EquipDuration, 0.f, 1.f);
+	return SampleKeys(GEquipKeys, UE_ARRAY_COUNT(GEquipKeys), Phase, false);
 }

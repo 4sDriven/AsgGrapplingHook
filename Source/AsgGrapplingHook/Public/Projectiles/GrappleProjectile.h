@@ -5,6 +5,7 @@
 #include "GrappleProjectile.generated.h"
 
 class UCableComponent;
+class UProceduralMeshComponent;
 class USphereComponent;
 class UStaticMeshComponent;
 class UProjectileMovementComponent;
@@ -33,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TObjectPtr<UCableComponent> CableComponent;
 
+	/** Procedural rope used while the hook is flying (smooth sine sway instead of unstable cable physics). */
+	UPROPERTY(Transient)
+	TObjectPtr<UProceduralMeshComponent> SmoothCable;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
 
@@ -51,6 +56,9 @@ public:
 	void SetInitialVelocity(const FVector& InVelocity);
 	void SetFirstPersonCableMaterial();
 
+	/** Pass world start/end + sway phase to draw the smooth flight rope; bSway=false restores the default cable. */
+	void UpdateSmoothCable(const FVector& StartWorld, const FVector& EndWorld, float Phase, bool bSway);
+
 	void ConfigureAsSimulated(AActor* InInstigatorActor);
 	void ConfigureAsCosmetic();
 
@@ -66,4 +74,14 @@ private:
 	bool bWasMaterial1P = false;
 	bool bCosmetic = false;
 	bool bImpacted = false;
+
+	// Per-shot randomized smooth rope parameters (initialized lazily on the first flight frame).
+	bool bSmoothCableParamsInit = false;
+	float SmoothCableWaves = 2.5f;
+	float SmoothCableAmpRatio = 0.035f;
+	float SmoothCableAmpCap = 110.f;
+	float SmoothCablePhaseOffset = 0.f;
+	float SmoothCableSpeedMul = 1.f;
+	float SmoothCableHarmonicRatio = 0.3f;
+	float SmoothCableHarmonicWaves = 1.6f;
 };

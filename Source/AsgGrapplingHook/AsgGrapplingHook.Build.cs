@@ -27,6 +27,7 @@ public class AsgGrapplingHook : ModuleRules
 			//"AkAudio",
 			"AssetRegistry",
 			"CableComponent",
+			"ProceduralMeshComponent",
 			"NavigationSystem",
 			//"ReplicationGraph",
 			"AIModule",

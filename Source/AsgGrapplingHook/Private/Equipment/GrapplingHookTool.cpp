@@ -10,6 +10,7 @@
 #include "Input/FGEnhancedInputComponent.h"
 #include "Input/FGInputMappingContext.h"
 #include "FGPlayerController.h"
+#include "FGHUD.h"
 #include "FGHealthComponent.h"
 #include "FGSchematicManager.h"
 #include "Net/UnrealNetwork.h"
@@ -17,29 +18,48 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/Image.h"
+#include "Engine/Texture2D.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Misc/FileHelper.h"
-#include "HAL/FileManager.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Misc/ConfigCacheIni.h"
 
 static constexpr float ClientTensionCompensation = 1.5f;
 
-static void WristDebug(const FString& Line, bool bReset = false)
+// UGameplayStatics::PlaySound2D goes through UE audio, not Wwise, so it bypasses both the
+// game's master volume (RTPC.Menu_Volume_Master) and the Wwise event gain. Scale mod sounds
+// by the master volume so they stay balanced with Rebar Gun in game audio settings.
+static float GetGrappleAudioMasterScale()
 {
-	static const TCHAR* DebugPath = TEXT("D:/Common/Data/agents/temp/satisfactory-mods/wrist_debug.txt");
-	if (bReset)
+	FString FloatValues;
+	if (GConfig && GConfig->GetString(TEXT("/Script/FactoryGame.FGGameUserSettings"), TEXT("mFloatValues"), FloatValues, GGameUserSettingsIni))
 	{
-		FFileHelper::SaveStringToFile(Line + TEXT("\n"), DebugPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		const FString Key = TEXT("\"RTPC.Menu_Volume_Master\",");
+		const int32 Idx = FloatValues.Find(Key, ESearchCase::IgnoreCase);
+		if (Idx != INDEX_NONE)
+		{
+			const int32 Start = Idx + Key.Len();
+			const int32 End = FloatValues.Find(TEXT(")"), ESearchCase::IgnoreCase, ESearchDir::FromStart, Start);
+			if (End != INDEX_NONE)
+			{
+				const float Val = FCString::Atof(*FloatValues.Mid(Start, End - Start).TrimStartAndEnd());
+				if (Val >= 0.f && Val <= 1.f)
+				{
+					return Val;
+				}
+			}
+		}
 	}
-	else
-	{
-		FFileHelper::SaveStringToFile(Line + TEXT("\n"), DebugPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
-	}
+	return 1.f;
 }
 
 // Wrist grapple tunables (Unreal units: cm, cm/s)
@@ -72,11 +92,11 @@ static float EvalRecoilEnvelope(float Age, float AttackTime, float DecayTime)
 	return FMath::Exp(-(Age - AttackTime) / FMath::Max(DecayTime, 0.001f));
 }
 
-// Wrist cable visual tuning: smoother, rounder sway while the hook is flying out.
-static constexpr int32 WristCableSegments = 24;
+// Wrist cable visual tuning: smoother, rounder physics sway while the hook is flying out.
+static constexpr int32 WristCableSegments = 40;
 static constexpr int32 WristCableSides = 8;
-static constexpr int32 WristCableSolverIterations = 4;
-static constexpr float WristCableSubstepTime = 0.01f;
+static constexpr int32 WristCableSolverIterations = 16;
+static constexpr float WristCableSubstepTime = 0.005f;
 
 static void ConfigureWristCableVisual(UCableComponent* Cable)
 {
@@ -263,6 +283,38 @@ float FGrapplingHookUpgradesChain::GetMaximumValue(UWorld* Context) const
 
 AGrapplingHookTool::AGrapplingHookTool()
 {
+	// The BP's SoundCues for Shot/Retract are muted in content; C++ plays the waves directly on the
+	// same frame as the fire/recoil and retract transitions so the audio stays in sync with the viewmodel.
+	static ConstructorHelpers::FObjectFinder<USoundBase> FireFinder(TEXT("/AsgGrapplingHook/Sounds/S_GrapplingHook_Shot.S_GrapplingHook_Shot"));
+	if (FireFinder.Succeeded())
+	{
+		WristFireSound = FireFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> FireAltFinder(TEXT("/AsgGrapplingHook/Sounds/S_GrapplingHook_ShotAlt.S_GrapplingHook_ShotAlt"));
+	if (FireAltFinder.Succeeded())
+	{
+		WristFireSoundAlt = FireAltFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> RetractFinder(TEXT("/AsgGrapplingHook/Sounds/S_GrapplingHook_Retract.S_GrapplingHook_Retract"));
+	if (RetractFinder.Succeeded())
+	{
+		WristRetractSound = RetractFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> ResetPingFinder(TEXT("/AsgGrapplingHook/Sounds/S_GrapplingHook_ResetPing.S_GrapplingHook_ResetPing"));
+	if (ResetPingFinder.Succeeded())
+	{
+		WristResetPingSound = ResetPingFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UTexture2D> CrosshairNormalFinder(TEXT("/AsgGrapplingHook/Textures/T_GrappleCrosshairHighlight.T_GrappleCrosshairHighlight"));
+	if (CrosshairNormalFinder.Succeeded())
+	{
+		CrosshairNormalTexture = CrosshairNormalFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UTexture2D> CrosshairHitFinder(TEXT("/AsgGrapplingHook/Textures/T_GrappleCrosshairHit.T_GrappleCrosshairHit"));
+	if (CrosshairHitFinder.Succeeded())
+	{
+		CrosshairHitTexture = CrosshairHitFinder.Object;
+	}
 }
 
 void AGrapplingHookTool::Tick(const float DeltaSeconds)
@@ -280,12 +332,12 @@ void AGrapplingHookTool::Tick(const float DeltaSeconds)
 	if (bOwner)
 	{
 		TickWristGrapple(DeltaSeconds);
-		UpdateCableVisual();
+		UpdateCableVisual(DeltaSeconds);
 		UpdateWristVisual(DeltaSeconds);
 	}
 	else if (GetNetMode() != NM_DedicatedServer)
 	{
-		UpdateCableVisual();
+		UpdateCableVisual(DeltaSeconds);
 	}
 }
 
@@ -408,6 +460,29 @@ void AGrapplingHookTool::Equip(AFGCharacterPlayer* Character)
 		CrosshairHighlightWidget = CreateWidget(Controller, CrosshairHighlightWidgetClass);
 		CrosshairHighlightWidget->AddToPlayerScreen(10);
 		CrosshairHighlightWidget->SetVisibility(ESlateVisibility::Hidden);
+		CrosshairImage = CrosshairHighlightWidget ? Cast<UImage>(CrosshairHighlightWidget->GetWidgetFromName(TEXT("Highlight"))) : nullptr;
+		bCrosshairVisualValid = false;
+		bCrosshairHitVisual = false;
+		if (!CrosshairNormalTexture)
+		{
+			CrosshairNormalTexture = LoadObject<UTexture2D>(nullptr, TEXT("/AsgGrapplingHook/Textures/T_GrappleCrosshairHighlight.T_GrappleCrosshairHighlight"));
+		}
+		if (!CrosshairHitTexture)
+		{
+			CrosshairHitTexture = LoadObject<UTexture2D>(nullptr, TEXT("/AsgGrapplingHook/Textures/T_GrappleCrosshairHit.T_GrappleCrosshairHit"));
+		}
+		if (CrosshairImage)
+		{
+			if (!CrosshairNormalTexture)
+			{
+				CrosshairNormalTexture = Cast<UTexture2D>(CrosshairImage->GetBrush().GetResourceObject());
+			}
+			if (CrosshairNormalTexture)
+			{
+				CrosshairImage->SetBrushFromTexture(CrosshairNormalTexture, false);
+			}
+		}
+		EnsureVanillaCrosshairHidden();
 
 		if (ControlsHintWidgetClass)
 		{
@@ -438,6 +513,10 @@ void AGrapplingHookTool::UnEquip()
 		CrosshairHighlightWidget->RemoveFromParent();
 		CrosshairHighlightWidget = nullptr;
 	}
+	CrosshairImage = nullptr;
+	bCrosshairVisualValid = false;
+	bCrosshairHitVisual = false;
+	RestoreVanillaCrosshair();
 	if (ControlsHintWidget)
 	{
 		ControlsHintWidget->RemoveFromParent();
@@ -494,7 +573,6 @@ void AGrapplingHookTool::HideOriginalEquipmentComponents()
 		if (!HiddenEquipmentComponents.Contains(Comp))
 		{
 			HiddenEquipmentComponents.Add(Comp, Comp->IsVisible());
-			WristDebug(FString::Printf(TEXT("HIDE orig comp=%s wasVisible=%d"), *Comp->GetName(), Comp->IsVisible() ? 1 : 0));
 		}
 		if (Comp->IsVisible() || !Comp->bHiddenInGame)
 		{
@@ -588,8 +666,6 @@ void AGrapplingHookTool::BuildWristVisual(AFGCharacterPlayer* Character)
 		UE_LOG(LogTemp, Warning, TEXT("WristVisual: missing ASG_WristPose animation"));
 	}
 	UE_LOG(LogTemp, Display, TEXT("WristVisual v5 camera viewmodel started (poseAnim=%s singleNode=%d sourceArmVisible=%d hiddenArmBone=%d)"), WristPoseAnim ? *WristPoseAnim->GetName() : TEXT("none"), WristArmMesh->GetSingleNodeInstance() != nullptr, Arm->IsVisible() ? 1 : 0, bWristSourceArmBoneHidden ? 1 : 0);
-	WristDebug(FString::Printf(TEXT("BUILD poseAnim=%s prevMode=%d modeAfter=%d singleNode=%d armVisible=%d"),
-		WristPoseAnim ? *WristPoseAnim->GetPathName() : TEXT("none"), (int32)Arm->GetAnimationMode(), (int32)WristArmMesh->GetAnimationMode(), WristArmMesh->GetSingleNodeInstance() != nullptr, WristArmMesh->IsVisible() ? 1 : 0), true);
 
 	auto CreateMesh = [this](const TCHAR* Name, const TCHAR* Path, USceneComponent* Parent, const FVector& Loc, const FQuat& Rot) -> UStaticMeshComponent*
 	{
@@ -679,18 +755,8 @@ void AGrapplingHookTool::BuildWristVisual(AFGCharacterPlayer* Character)
 	WristJumpStartAge = 0.f;
 	WristLandAge = -1.f;
 	WristLastAirOffset = FGrappleViewmodelOffset();
+	WristEquipAge = 0.f;
 	UpdateWristVisual(0.f);
-	{
-		UCameraComponent* Cam = Character->FindComponentByClass<UCameraComponent>();
-		const FTransform CamT = Cam ? Cam->GetComponentTransform() : FTransform::Identity;
-		FString Diag = FString::Printf(TEXT("BUILD2 armor=%d hand=%d reel=%d petals=%d muzzle=%d"), WristArmorMesh != nullptr, WristHandMesh != nullptr, WristReelMesh != nullptr, WristPetalMeshes.Num(), WristMuzzle != nullptr);
-		if (WristArmorMesh) { Diag += FString::Printf(TEXT(" | armorWorld=%s armorCamRel=%s vis=%d"), *WristArmorMesh->GetComponentLocation().ToString(), *CamT.InverseTransformPosition(WristArmorMesh->GetComponentLocation()).ToString(), WristArmorMesh->IsVisible() ? 1 : 0); }
-		if (WristHandMesh) { Diag += FString::Printf(TEXT(" | handWorld=%s handCamRel=%s vis=%d"), *WristHandMesh->GetComponentLocation().ToString(), *CamT.InverseTransformPosition(WristHandMesh->GetComponentLocation()).ToString(), WristHandMesh->IsVisible() ? 1 : 0); }
-		const FTransform HandT = WristArmMesh->GetSocketTransform(TEXT("hand_r"), RTS_World);
-		const FTransform LowT = WristArmMesh->GetSocketTransform(TEXT("lowerarm_r"), RTS_World);
-		Diag += FString::Printf(TEXT(" | boneHandCamRel=%s boneLowCamRel=%s srcArmVis=%d"), *CamT.InverseTransformPosition(HandT.GetLocation()).ToString(), *CamT.InverseTransformPosition(LowT.GetLocation()).ToString(), Arm->IsVisible() ? 1 : 0);
-		WristDebug(Diag);
-	}
 	UE_LOG(LogTemp, Display, TEXT("WristVisual v5 camera viewmodel built: armor=%d hand=%d reel=%d petals=%d muzzle=%d"), WristArmorMesh != nullptr, WristHandMesh != nullptr, WristReelMesh != nullptr, WristPetalMeshes.Num(), WristMuzzle != nullptr);
 }
 
@@ -788,12 +854,14 @@ void AGrapplingHookTool::DestroyWristVisual()
 	bWristLocoInitialized = false;
 	bWristLocoWasOnGround = true;
 	WristRunPhase = 0.f;
+	WristWalkWeight = 0.f;
 	WristAirTime = 0.f;
 	WristAirPoseWeight = 0.f;
 	bWristJumpStartActive = false;
 	WristJumpStartAge = 0.f;
 	WristLandAge = -1.f;
 	WristLastAirOffset = FGrappleViewmodelOffset();
+	WristEquipAge = -1.f;
 }
 
 void AGrapplingHookTool::TriggerWristRecoil(bool bCatchRecoil)
@@ -834,6 +902,7 @@ void AGrapplingHookTool::ComputeWristLocomotion(float DeltaSeconds, FGrappleView
 		bWristLocoInitialized = true;
 		bWristLocoWasOnGround = bOnGround;
 		WristRunPhase = 0.f;
+		WristWalkWeight = 0.f;
 		WristAirTime = 0.f;
 		WristAirPoseWeight = 0.f;
 		bWristJumpStartActive = false;
@@ -873,7 +942,34 @@ void AGrapplingHookTool::ComputeWristLocomotion(float DeltaSeconds, FGrappleView
 
 	if (bOnGround)
 	{
-		// Walk/run arm swing removed: on the ground the viewmodel stays at rest after the landing settle.
+		// Walk/run micro sway synced to gait cadence.
+		// Reference anim cycles at 30 fps: RunFwd 22f = 0.733s @ 500 cm/s => 366.7 cm per cycle (2 steps);
+		// Sprint 18f = 0.600s @ 900 cm/s => 540 cm per cycle.
+		const float GroundSpeed = Movement->Velocity.Size2D();
+		static constexpr float SwayMinSpeed = 60.f;
+		static constexpr float SwayFullSpeed = 500.f;
+		const float TargetWeight = FMath::Clamp((GroundSpeed - SwayMinSpeed) / (SwayFullSpeed - SwayMinSpeed), 0.f, 1.f);
+		WristWalkWeight = FMath::FInterpTo(WristWalkWeight, TargetWeight, DeltaSeconds, 10.f);
+		if (TargetWeight > 0.f)
+		{
+			const bool bSprinting = GroundSpeed > 650.f;
+			const float StrideCm = bSprinting ? 540.f : 366.667f;
+			WristRunPhase = FMath::Fmod(WristRunPhase + (GroundSpeed / StrideCm) * DeltaSeconds, 1.f);
+			if (WristRunPhase < 0.f)
+			{
+				WristRunPhase += 1.f;
+			}
+			const FGrappleViewmodelOffset Sway = bSprinting
+				? GrappleViewmodelMotion::SampleRun(WristRunPhase, true)
+				: GrappleViewmodelMotion::SampleRun(WristRunPhase, false);
+			static constexpr float SwayScale = 0.16f;
+			OutOffset += Sway * (SwayScale * WristWalkWeight);
+		}
+		else
+		{
+			WristRunPhase = 0.f;
+		}
+
 		if (WristLandAge >= 0.f)
 		{
 			WristLandAge += DeltaSeconds;
@@ -901,6 +997,7 @@ void AGrapplingHookTool::ComputeWristLocomotion(float DeltaSeconds, FGrappleView
 
 	if (bFalling)
 	{
+		WristWalkWeight = FMath::FInterpTo(WristWalkWeight, 0.f, DeltaSeconds, 10.f);
 		WristAirTime += DeltaSeconds;
 		FGrappleViewmodelOffset AirOffset;
 		if (bWristJumpStartActive)
@@ -971,27 +1068,6 @@ void AGrapplingHookTool::UpdateWristVisual(float DeltaSeconds)
 		{
 			WristArmMesh->PlayAnimation(WristPoseAnim, true);
 			SNI = WristArmMesh->GetSingleNodeInstance();
-			WristDebug(FString::Printf(TEXT("REASSERT anim mode -> %d singleNode=%d asset=%s"), (int32)WristArmMesh->GetAnimationMode(), SNI != nullptr, (SNI && SNI->GetAnimationAsset()) ? *SNI->GetAnimationAsset()->GetName() : TEXT("none")));
-		}
-		if (const AFGCharacterPlayer* Char = GetInstigatorCharacter())
-		{
-			static int32 WristDebugTick = 0;
-			if (WristDebugTick < 4 || (WristDebugTick % 240) == 0)
-			{
-				UCameraComponent* Cam = Char->FindComponentByClass<UCameraComponent>();
-				const FTransform CamT = Cam ? Cam->GetComponentTransform() : FTransform::Identity;
-				const FTransform HandT = WristArmMesh->GetSocketTransform(TEXT("hand_r"), RTS_World);
-				const FTransform HandLocal = WristArmMesh->GetSocketTransform(TEXT("hand_r"), RTS_Component);
-				WristDebug(FString::Printf(TEXT("TICK %d mode=%d singleNode=%d asset=%s playing=%d armVis=%d srcVis=%d handCamRel=%s armorCamRel=%s | local hand=%s | camLoc=%s camFwd=%s"),
-					WristDebugTick, (int32)WristArmMesh->GetAnimationMode(), SNI != nullptr,
-					(SNI && SNI->GetAnimationAsset()) ? *SNI->GetAnimationAsset()->GetName() : TEXT("none"),
-					(SNI && SNI->IsPlaying()) ? 1 : 0, WristArmMesh->IsVisible() ? 1 : 0, WristSourceArm ? (WristSourceArm->IsVisible() ? 1 : 0) : -1,
-					*CamT.InverseTransformPosition(HandT.GetLocation()).ToString(),
-					WristArmorMesh ? *CamT.InverseTransformPosition(WristArmorMesh->GetComponentLocation()).ToString() : TEXT("none"),
-					*HandLocal.GetLocation().ToString(),
-					*CamT.GetLocation().ToString(), *CamT.GetRotation().GetForwardVector().ToString()));
-			}
-			WristDebugTick++;
 		}
 	}
 
@@ -1082,6 +1158,25 @@ void AGrapplingHookTool::UpdateWristVisual(float DeltaSeconds)
 	FGrappleViewmodelOffset LocoOffset;
 	ComputeWristLocomotion(DeltaSeconds, LocoOffset);
 
+	// Equip gesture (reference: OneHandEquipmentEquip_01): purely cosmetic raise/wrist-twist/settle when switching
+	// into the wrist hook from another item or empty hand. Never gates firing; recoil/grip layer on top normally.
+	FGrappleViewmodelOffset EquipOffset;
+	if (WristEquipAge >= 0.f)
+	{
+		if (DeltaSeconds > 0.f)
+		{
+			WristEquipAge += DeltaSeconds;
+			if (WristEquipAge >= GrappleViewmodelMotion::EquipDuration)
+			{
+				WristEquipAge = -1.f;
+			}
+		}
+		if (WristEquipAge >= 0.f)
+		{
+			EquipOffset = GrappleViewmodelMotion::SampleEquip(WristEquipAge);
+		}
+	}
+
 	// Recoil (rebar-gun style): firing kicks the wrist viewmodel back/up and punches the camera up with a little
 	// random yaw/roll; the hook slamming back into the dock triggers a lighter catch recoil. Both decay smoothly.
 	if (DeltaSeconds > 0.f)
@@ -1107,7 +1202,8 @@ void AGrapplingHookTool::UpdateWristVisual(float DeltaSeconds)
 	const float CatchRecoilK = EvalRecoilEnvelope(WristCatchRecoilAge, 0.025f, 0.060f);
 	const bool bRecoilActive = FireRecoilK > 0.001f || CatchRecoilK > 0.001f;
 	const bool bLocoActive = !LocoOffset.IsNearlyZero(0.003f);
-	const bool bOffsetsActive = WristArmMesh != nullptr && (bRecoilActive || bLocoActive);
+	const bool bEquipActive = WristEquipAge >= 0.f;
+	const bool bOffsetsActive = WristArmMesh != nullptr && (bRecoilActive || bLocoActive || bEquipActive);
 	if (bOffsetsActive || bWristViewmodelOffsetsActive)
 	{
 		if (WristArmMesh)
@@ -1133,6 +1229,13 @@ void AGrapplingHookTool::UpdateWristVisual(float DeltaSeconds)
 					const FVector LocoTrans(LocoOffset.Forward, LocoOffset.Right, LocoOffset.Up);
 					TotalTrans = TotalRot.RotateVector(LocoTrans) + TotalTrans;
 					TotalRot = TotalRot * LocoRot;
+				}
+				if (bEquipActive)
+				{
+					const FQuat EquipRot = FRotator(EquipOffset.Pitch, EquipOffset.Yaw, EquipOffset.Roll).Quaternion();
+					const FVector EquipTrans(EquipOffset.Forward, EquipOffset.Right, EquipOffset.Up);
+					TotalTrans = TotalRot.RotateVector(EquipTrans) + TotalTrans;
+					TotalRot = TotalRot * EquipRot;
 				}
 				const FQuat NewRot = TotalRot * WristViewmodelBaseRot.Quaternion();
 				const FVector NewLoc = TotalRot.RotateVector(WristViewmodelBaseLoc - WristViewmodelWristCamRel) + WristViewmodelWristCamRel + TotalTrans;
@@ -1220,6 +1323,7 @@ void AGrapplingHookTool::RetractGrapple()
 	if (!bRetracted)
 	{
 		bRetracted = true;
+		StopWristRetractSound();
 		OnGrappleStartedRetracting();
 		OnGrappleFinishedRetracting();
 	}
@@ -1357,27 +1461,6 @@ void AGrapplingHookTool::ClientTickGrapple(const float DeltaSeconds)
 	}
 
 	UpdateCableVisual();
-
-	if (CrosshairHighlightWidget)
-	{
-		const AFGCharacterPlayer* Player = GetInstigatorCharacter();
-		const UWorld* World = GetWorld();
-		bool bShowCrosshairHighlight = false;
-		if (Player && World && GrappleProjectileClass && bRetracted)
-		{
-			FCollisionQueryParams QueryParams;
-			QueryParams.AddIgnoredActor(Player);
-			if (FHitResult HitResult;
-				World->LineTraceSingleByProfile(HitResult,
-					GetShootingSourceLocation(),
-					GetShootingSourceLocation() + Player->GetBaseAimRotation().Vector() * GetMaxCableLength(),
-					"Projectile", QueryParams))
-			{
-				bShowCrosshairHighlight = true;
-			}
-		}
-		CrosshairHighlightWidget->SetVisibility(bShowCrosshairHighlight ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	}
 }
 
 void AGrapplingHookTool::SetClientAuthoritativeMovement(const bool bEnable)
@@ -1520,7 +1603,34 @@ void AGrapplingHookTool::BeginRetract(bool bFromAnchor)
 	WristState = EWristGrappleState::Retracting;
 	bLocalAttached = false;
 	bGrappleAttached = false;
+	StartWristRetractSound();
 	OnGrappleStartedRetracting();
+}
+
+void AGrapplingHookTool::StartWristRetractSound()
+{
+	if (!WristRetractSound || !IsLocalInstigator())
+	{
+		return;
+	}
+	if (WristRetractAudio && WristRetractAudio->IsPlaying())
+	{
+		return;
+	}
+	StopWristRetractSound();
+	// Long varied looping reel wave (bLooping=true on S_GrapplingHook_Retract, 8 slightly different cycles);
+	// randomize pitch a little per pull so separate pulls do not sound identical either.
+	const float RetractPitch = FMath::FRandRange(0.97f, 1.03f);
+	WristRetractAudio = UGameplayStatics::SpawnSound2D(this, WristRetractSound, 0.38f * GetGrappleAudioMasterScale(), RetractPitch, 0.f, nullptr, false, true);
+}
+
+void AGrapplingHookTool::StopWristRetractSound()
+{
+	if (WristRetractAudio)
+	{
+		WristRetractAudio->Stop();
+		WristRetractAudio = nullptr;
+	}
 }
 
 void AGrapplingHookTool::AbortActiveGrapple()
@@ -1530,6 +1640,7 @@ void AGrapplingHookTool::AbortActiveGrapple()
 		StopPull(false);
 	}
 	const bool bHadProjectile = GrappleProjectile != nullptr;
+	StopWristRetractSound();
 	DestroyProjectile();
 	WristState = EWristGrappleState::Idle;
 	bWristGripHeld = false;
@@ -1569,6 +1680,7 @@ void AGrapplingHookTool::HandleInput_PrimaryFire()
 	WristState = EWristGrappleState::Flying;
 	WristFireOrigin = FireLocation;
 	WristFlightTime = 0.f;
+	WristCableSwayPhase = 0.f;
 	bWristOutboundBoosted = false;
 	WristAnchorComponent = nullptr;
 
@@ -1592,6 +1704,16 @@ void AGrapplingHookTool::HandleInput_PrimaryFire()
 	}
 	bWristGripHeld = true;
 	TriggerWristRecoil(false);
+	if (IsLocalInstigator())
+	{
+		// Raw Wwise event Play_T_RebarGun_Fire is -5 dB (random container) -4 dB (actor-mixer) -0.48 dB (RTPC) = -9.48 dB.
+		// Raw wem peak 1.0 vs our 0.99 wav => 10^(-9.48/20) / 0.99 ~= 0.34; use 0.336 and fold in master volume.
+		USoundBase* FireToPlay = (WristFireSoundAlt && (!WristFireSound || FMath::RandBool())) ? WristFireSoundAlt.Get() : WristFireSound.Get();
+		if (FireToPlay)
+		{
+			UGameplayStatics::PlaySound2D(this, FireToPlay, 0.336f * GetGrappleAudioMasterScale(), 1.f, 0.f, nullptr, nullptr, false);
+		}
+	}
 	OnGrappleFired();
 }
 
@@ -1610,36 +1732,96 @@ void AGrapplingHookTool::HandleInput_PrimaryFireReleased()
 	}
 }
 
+void AGrapplingHookTool::EnsureVanillaCrosshairHidden()
+{
+	if (!IsLocalInstigator())
+	{
+		return;
+	}
+	const AFGPlayerController* Controller = Cast<AFGPlayerController>(GetInstigatorController());
+	AFGHUD* HUD = Controller ? Cast<AFGHUD>(Controller->GetHUD()) : nullptr;
+	if (!HUD)
+	{
+		return;
+	}
+	if (AFGHUD* OldHUD = HiddenVanillaCrosshairHUD.Get())
+	{
+		if (OldHUD == HUD)
+		{
+			return;
+		}
+		OldHUD->SetForceHideCrossHair(false);
+	}
+	HiddenVanillaCrosshairHUD = HUD;
+	HUD->SetForceHideCrossHair(true);
+}
+
+void AGrapplingHookTool::RestoreVanillaCrosshair()
+{
+	if (AFGHUD* HUD = HiddenVanillaCrosshairHUD.Get())
+	{
+		HUD->SetForceHideCrossHair(false);
+	}
+	HiddenVanillaCrosshairHUD.Reset();
+}
+
+void AGrapplingHookTool::ApplyCrosshairVisual(const bool bCanHit)
+{
+	if (!CrosshairHighlightWidget)
+	{
+		return;
+	}
+	// Crosshair stays on screen the whole time the grapple is equipped.
+	CrosshairHighlightWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (CrosshairImage)
+	{
+		UTexture2D* DesiredTexture = bCanHit ? CrosshairHitTexture : CrosshairNormalTexture;
+		if (!DesiredTexture)
+		{
+			DesiredTexture = CrosshairNormalTexture;
+		}
+		// Compare against the brush's actual resource every frame so the widget can never get stuck on the hit texture.
+		if (DesiredTexture && CrosshairImage->GetBrush().GetResourceObject() != DesiredTexture)
+		{
+			CrosshairImage->SetBrushFromTexture(DesiredTexture, false);
+		}
+		// The stock WBP has a blue brush tint; force pure white so texture colors stay accurate.
+		CrosshairImage->SetBrushTintColor(FSlateColor(FLinearColor::White));
+		CrosshairImage->SetColorAndOpacity(FLinearColor::White);
+	}
+}
+
 void AGrapplingHookTool::TickCrosshair()
 {
 	if (!CrosshairHighlightWidget)
 	{
 		return;
 	}
+	EnsureVanillaCrosshairHidden();
 	bool bCanHit = false;
 	const AFGCharacterPlayer* Player = GetInstigatorCharacter();
 	const UWorld* World = GetWorld();
-	if (Player && World && GrappleProjectileClass && WristState == EWristGrappleState::Idle && CanUseGrapple())
+	if (Player && World && GrappleProjectileClass)
 	{
+		// Same detection as the original mod (Projectile profile trace from the shooting source along aim,
+		// length = GetMaxCableLength()), evaluated every frame; only the detection result drives the orange state.
 		FCollisionQueryParams QueryParams;
 		QueryParams.AddIgnoredActor(Player);
 		QueryParams.AddIgnoredActor(this);
-		FCollisionObjectQueryParams ObjectParams;
-		ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
-		ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-		ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
-		ObjectParams.AddObjectTypesToQuery(ECC_Vehicle);
-		ObjectParams.AddObjectTypesToQuery(ECC_Destructible);
-		const FVector Start = GetAimOrigin();
-		const FVector End = Start + Player->GetBaseAimRotation().Vector() * WristMaxRange;
+		if (GrappleProjectile)
+		{
+			QueryParams.AddIgnoredActor(GrappleProjectile);
+		}
+		const FVector Start = GetShootingSourceLocation();
+		const FVector End = Start + Player->GetBaseAimRotation().Vector() * GetMaxCableLength();
 		FHitResult Hit;
-		if (World->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, QueryParams))
+		if (World->LineTraceSingleByProfile(Hit, Start, End, "Projectile", QueryParams))
 		{
 			const AActor* HitActor = Hit.GetActor();
 			bCanHit = HitActor != nullptr && !HitActor->IsA(APawn::StaticClass());
 		}
 	}
-	CrosshairHighlightWidget->SetVisibility(bCanHit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	ApplyCrosshairVisual(bCanHit);
 }
 
 void AGrapplingHookTool::TickWristGrapple(float DeltaSeconds)
@@ -1712,6 +1894,8 @@ void AGrapplingHookTool::TickWristGrapple(float DeltaSeconds)
 			}
 			Movement->Velocity = FVector::ZeroVector;
 			WristState = EWristGrappleState::Arrived;
+			// Reached the anchor while still holding fire: the rope is no longer reeling in.
+			StopWristRetractSound();
 			break;
 		}
 		const FVector Dir = ToAnchor / FMath::Max(Dist, KINDA_SMALL_NUMBER);
@@ -1769,6 +1953,11 @@ void AGrapplingHookTool::TickWristGrapple(float DeltaSeconds)
 			LocalDesiredCableLength = 0.f;
 			ReassertOwnerState();
 			TriggerWristRecoil(true);
+			StopWristRetractSound();
+			if (WristResetPingSound)
+			{
+				UGameplayStatics::PlaySound2D(this, WristResetPingSound, 0.274f * GetGrappleAudioMasterScale(), 1.f, 0.f, nullptr, nullptr, false);
+			}
 			OnGrappleFinishedRetracting();
 			break;
 		}
@@ -1892,6 +2081,8 @@ void AGrapplingHookTool::OnGrappleHitSurface(const FHitResult& HitResult)
 	GrappleProjectile->AttachToAnchor(AnchorLoc, LocalAnchorRotation, nullptr, NAME_None);
 	bLocalProjectileActive = true;
 	WristState = EWristGrappleState::Pulling;
+	// Hook latched and the cable is reeling the player in: run the looping retract/reel sound.
+	StartWristRetractSound();
 
 	if (AFGCharacterPlayer* Player = GetInstigatorCharacter())
 	{
@@ -2174,16 +2365,6 @@ void AGrapplingHookTool::SpawnSimulatedProjectile(const FVector& FireLocation, c
 		GrappleProjectile->CableComponent->CableGravityScale = 0.f;
 		CachedCableTeleportDistance = GrappleProjectile->CableComponent->TeleportDistanceThreshold;
 		bCachedCableResetAfterTeleport = GrappleProjectile->CableComponent->bResetAfterTeleport;
-		const FVector CableStart = GrappleProjectile->CableComponent->GetComponentLocation();
-		const FVector CableEnd = AttachComp ? AttachComp->GetComponentLocation() : CableStart;
-		const FVector CamLoc = Player ? Player->GetPawnViewLocation() : FVector::ZeroVector;
-		WristDebug(FString::Printf(TEXT("FIRE cableStart=%s cableEnd=%s len=%.1f attach=%s startFwd=%.1f endFwd=%.1f claw=%s clawVis=%d"),
-			*CableStart.ToString(), *CableEnd.ToString(), GrappleProjectile->CableComponent->CableLength,
-			AttachComp ? *AttachComp->GetName() : TEXT("null"),
-			FVector::DotProduct(CableStart - CamLoc, FireVelocity.GetSafeNormal()),
-			FVector::DotProduct(CableEnd - CamLoc, FireVelocity.GetSafeNormal()),
-			GrappleProjectile->ClawMesh ? *GrappleProjectile->ClawMesh->GetName() : TEXT("null"),
-			GrappleProjectile->ClawMesh && GrappleProjectile->ClawMesh->IsVisible() ? 1 : 0));
 	}
 }
 
@@ -2245,7 +2426,7 @@ void AGrapplingHookTool::ReassertOwnerState()
 	GrappleFireVelocity = LocalFireVelocity;
 }
 
-void AGrapplingHookTool::UpdateCableVisual()
+void AGrapplingHookTool::UpdateCableVisual(float DeltaSeconds)
 {
 	if (!GrappleProjectile || !GrappleProjectile->CableComponent)
 	{
@@ -2253,19 +2434,25 @@ void AGrapplingHookTool::UpdateCableVisual()
 	}
 
 	UCableComponent* Cable = GrappleProjectile->CableComponent;
-	// Use the actual rope start (hook origin) and attached end (wrist muzzle) so a taut rope never has excess slack.
+	// Use the actual rope start (hook origin) and attached end (wrist muzzle).
 	const USceneComponent* AttachComp = GetLocalCableAttachComponent();
 	const FVector CableStart = Cable->GetComponentLocation();
 	const FVector CableEnd = AttachComp ? AttachComp->GetComponentLocation() : CableStart;
-	Cable->CableLength = FMath::Max(10.f, FVector::Distance(CableStart, CableEnd));
+	const float StraightDist = FVector::Distance(CableStart, CableEnd);
 
 	// While pulling / anchored / retracting the rope must stay taut instead of swinging.
 	// Reinitializing cable particles along the straight line when the endpoint moves makes it snap straight.
 	const bool bTaut = WristState == EWristGrappleState::Pulling
 		|| WristState == EWristGrappleState::Arrived
 		|| WristState == EWristGrappleState::Retracting;
+	// Flying: keep a tiny slack so the physics rope bends smoothly (no taut straight line, no hard kinks).
+	const float FlightSlack = bTaut ? 0.f : (StraightDist * 0.003f + 0.5f);
+	Cable->CableLength = FMath::Max(10.f, StraightDist + FlightSlack);
 	Cable->TeleportDistanceThreshold = bTaut ? 1.f : CachedCableTeleportDistance;
 	Cable->bResetAfterTeleport = bTaut ? true : bCachedCableResetAfterTeleport;
+
+	// Use the game's physics cable for all states; hide the old procedural flight rope.
+	GrappleProjectile->UpdateSmoothCable(CableStart, CableEnd, 0.f, false);
 }
 
 FString AGrapplingHookTool::GrappleNetContext() const

@@ -17,6 +17,9 @@ class AFGPlayerController;
 class UFGEnhancedInputComponent;
 class UGrappleControlsHintWidget;
 class UGrappleRecoilCameraModifier;
+class UImage;
+class UTexture2D;
+class AFGHUD;
 
 UCLASS()
 class ASGGRAPPLINGHOOK_API UGrapplingHookRCO : public UFGRemoteCallObject
@@ -275,6 +278,9 @@ private:
 
 	void TickWristGrapple(float DeltaSeconds);
 	void TickCrosshair();
+	void ApplyCrosshairVisual(bool bCanHit);
+	void EnsureVanillaCrosshairHidden();
+	void RestoreVanillaCrosshair();
 	void HideOriginalEquipmentComponents();
 	void BuildWristVisual(AFGCharacterPlayer* Character);
 	void DestroyWristVisual();
@@ -304,6 +310,7 @@ private:
 	float WristClawOpenAlpha = 0.f;
 	float WristReelSpinDeg = 0.f;
 	float WristLastCableStraightLength = 0.f;
+	float WristCableSwayPhase = 0.f;
 	bool bWristGripHeld = false;
 	float WristGripAlpha = 0.f;
 	void TriggerWristRecoil(bool bCatchRecoil);
@@ -318,12 +325,37 @@ private:
 	bool bWristLocoInitialized = false;
 	bool bWristLocoWasOnGround = true;
 	float WristRunPhase = 0.f;
+	float WristWalkWeight = 0.f;
 	float WristAirTime = 0.f;
 	float WristAirPoseWeight = 0.f;
 	bool bWristJumpStartActive = false;
 	float WristJumpStartAge = 0.f;
 	float WristLandAge = -1.f;
 	FGrappleViewmodelOffset WristLastAirOffset;
+	/** Equip gesture age (seconds since Equip built the viewmodel); < 0 when finished. Purely visual, never blocks firing. */
+	float WristEquipAge = -1.f;
+
+	/** Wrist SFX played directly from C++ so they land on the same frame as the recoil/retract state changes. */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> WristFireSound = nullptr;
+
+	/** Second Rebar Gun fire variation (the game randomizes between two shot takes). */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> WristFireSoundAlt = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> WristRetractSound = nullptr;
+
+	/** Active retract audio component; stopped immediately when the reset ding fires (or retract is cancelled). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> WristRetractAudio = nullptr;
+
+	/** M1 Garand-style clip ping played when the claw finishes retracting and resets to Idle. */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> WristResetPingSound = nullptr;
+
+	void StartWristRetractSound();
+	void StopWristRetractSound();
 
 	void SetInputContextRegistered(AFGPlayerController* Controller, const bool bRegistered);
 
@@ -337,7 +369,7 @@ private:
 
 	void ReassertOwnerState();
 
-	void UpdateCableVisual();
+	void UpdateCableVisual(float DeltaSeconds = 0.f);
 
 	FString GrappleNetContext() const;
 
@@ -400,6 +432,20 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> CrosshairHighlightWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> CrosshairImage;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> CrosshairNormalTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> CrosshairHitTexture;
+
+	bool bCrosshairVisualValid = false;
+	bool bCrosshairHitVisual = false;
+
+	TWeakObjectPtr<AFGHUD> HiddenVanillaCrosshairHUD;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGrappleControlsHintWidget> ControlsHintWidget;
