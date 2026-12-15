@@ -8,9 +8,12 @@ import math, json
 from pathlib import Path
 import numpy as np
 
-_src = Path(r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\build_wrist_v3.py').read_text(encoding='utf-8')
+_v3 = Path(r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\build_wrist_v3.py')
+if not _v3.exists():
+    _v3 = Path(__file__).with_name('build_wrist_v3.py')
+_src = _v3.read_text(encoding='utf-8')
 _prefix = _src.split('# =====================================================================\n# ARMOR (static)')[0]
-_g = {'__file__': r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\build_wrist_v3.py'}
+_g = {'__file__': str(_v3)}
 exec(compile(_prefix, 'v3_helpers', 'exec'), _g)
 Mesh = _g['Mesh']; add_box = _g['add_box']; add_cyl = _g['add_cyl']; add_ellipsoid = _g['add_ellipsoid']
 add_tube = _g['add_tube']; add_band = _g['add_band']; add_ring_flat = _g['add_ring_flat']
@@ -71,7 +74,9 @@ def add_torus_x(mesh, center, R, r, mat, seg_major=40, seg_minor=10):
             mesh.convex_face(pts, mat, tube_c)
 
 
-def add_helix(mesh, p0, p1, coil_r, wire_r, turns, mat, seg_turn=20, seg_wire=8):
+def add_helix(mesh, p0, p1, coil_r, wire_r, turns, mat, seg_turn=64, seg_wire=16):
+    """Smooth coil tube: one continuous ring per station with an analytic (non-flipping) radial frame,
+    shared ring vertices between segments and per-vertex smooth normals (no seams / flat facets)."""
     p0 = np.asarray(p0, float); p1 = np.asarray(p1, float)
     ax = p1 - p0; length = np.linalg.norm(ax)
     if length < 1e-6:
@@ -79,23 +84,42 @@ def add_helix(mesh, p0, p1, coil_r, wire_r, turns, mat, seg_turn=20, seg_wire=8)
     ax = ax / length
     ref = np.array([0.0, 0.0, 1.0]) if abs(ax[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
     u = norm(np.cross(ax, ref)); v = norm(np.cross(ax, u))
-    n = int(turns * seg_turn)
-    centers = []
+    n = int(round(turns * seg_turn))
+    total_a = 2 * math.pi * turns
+    rings = []
     for i in range(n + 1):
         t = i / n
-        a = 2 * math.pi * turns * t
-        centers.append(p0 + ax * (length * t) + coil_r * (math.cos(a) * u + math.sin(a) * v))
+        a = total_a * t
+        ca, sa = math.cos(a), math.sin(a)
+        er = ca * u + sa * v                                  # radial outward from helix axis
+        c = p0 + ax * (length * t) + coil_r * er
+        T = norm(ax * length + coil_r * total_a * (-sa * u + ca * v))
+        B = norm(np.cross(T, er))                             # continuous binormal, no reference switch
+        N = er
+        ring_p = []
+        ring_n = []
+        for k in range(seg_wire):
+            ph = 2 * math.pi * k / seg_wire
+            cp, sp = math.cos(ph), math.sin(ph)
+            nrm = norm(cp * N + sp * B)
+            ring_p.append(c + wire_r * nrm)
+            ring_n.append(nrm)
+        rings.append((ring_p, ring_n, c, T))
     for i in range(n):
-        c0 = centers[i]; c1 = centers[i + 1]
-        T = norm(c1 - c0)
-        ref2 = np.array([0.0, 0.0, 1.0]) if abs(T[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
-        N = norm(np.cross(T, ref2)); B = norm(np.cross(T, N))
-        r0 = [c0 + wire_r * (math.cos(2 * math.pi * k / seg_wire) * N + math.sin(2 * math.pi * k / seg_wire) * B) for k in range(seg_wire)]
-        r1 = [c1 + wire_r * (math.cos(2 * math.pi * k / seg_wire) * N + math.sin(2 * math.pi * k / seg_wire) * B) for k in range(seg_wire)]
-        mid = (c0 + c1) * 0.5
+        p0r, n0r, _, _ = rings[i]
+        p1r, n1r, _, _ = rings[i + 1]
         for k in range(seg_wire):
             k2 = (k + 1) % seg_wire
-            mesh.convex_face([r0[k], r0[k2], r1[k2], r1[k]], mat, mid)
+            mesh.face([p0r[k], p0r[k2], p1r[k2], p1r[k]],
+                      mat, [n0r[k], n0r[k2], n1r[k2], n1r[k]])
+    # close both wire ends
+    for i, sgn in ((0, -1.0), (n, 1.0)):
+        rp, rn, rc, T = rings[i]
+        pts = list(rp)
+        raw = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        if np.dot(raw, T * sgn) < 0:
+            pts = list(reversed(pts))
+        mesh.face(pts, mat, [T * sgn] * len(pts))
 
 
 def add_screw(mesh, pos, axis, r=0.42, h=0.20, mat='Steel', slot_mat='BlackMetal', washer_mat='SteelDark', angle_deg=0.0):
@@ -427,7 +451,7 @@ hand.save(OUT / 'SM_WristHandV4.obj')
 # rear end moves back from x=2.95 to x=1.998.
 # ---------------------------------------------------------------------
 spring = Mesh('SM_WristSpringV4')
-add_helix(spring, (-5.6, 0.0, 0.0), (0.0, 0.0, 0.0), 0.62, 0.135, 8.5, 'SteelBright', seg_turn=20, seg_wire=8)
+add_helix(spring, (-5.6, 0.0, 0.0), (0.0, 0.0, 0.0), 0.62, 0.135, 8.5, 'SteelBright', seg_turn=64, seg_wire=16)
 spring.save(OUT / 'SM_WristSpringV4.obj')
 
 # ---------------------------------------------------------------------

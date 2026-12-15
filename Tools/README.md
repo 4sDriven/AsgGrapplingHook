@@ -4,7 +4,8 @@ These Python scripts were used to generate the wrist viewmodel meshes/animation 
 
 | Script | Purpose |
 |---|---|
-| `build_wrist_v6.py` | builds the v6 wrist/forearm/reel/hand/spring/seat OBJ meshes and `meta_v6.json` |
+| `build_wrist_v6.py` | builds the v6 wrist/forearm/reel/hand/spring/seat OBJ meshes and `meta_v6.json` (loads mesh helpers from `build_wrist_v3.py`; falls back to the copy next to itself) |
+| `build_wrist_v3.py` | mesh-builder helper library (`Mesh`, `add_box` with fixed chamfer winding, `add_cyl`, `add_tube`, ...) |
 | `import_wrist_v6.py` | imports those OBJ meshes into `/AsgGrapplingHook/Meshes/WristV4` and rebinds `M_WristV4_*` materials |
 | `update_wrist_palette.py` | updates the `M_WristV4_*` material palette to the Zapper colors |
 | `solve_pose_v5.py` | solves the right-arm viewmodel pose and open-hand/thumb pose (`pose.json`) |
