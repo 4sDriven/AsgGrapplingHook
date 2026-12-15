@@ -2,9 +2,6 @@
 
 #include "Equipment/GrappleRecoilCameraModifier.h"
 #include "Equipment/GrappleViewmodelMotion.h"
-#include "GrappleLocalConfig.h"
-#include "UI/GrappleControlsHintWidget.h"
-#include "Misc/DateTime.h"
 #include "CableComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Input/FGEnhancedInputComponent.h"
@@ -12,7 +9,6 @@
 #include "FGPlayerController.h"
 #include "FGHUD.h"
 #include "FGHealthComponent.h"
-#include "FGSchematicManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -174,7 +170,6 @@ void UGrapplingHookRCO::ServerReportGrappleAttached_Implementation(AGrapplingHoo
 		return;
 	}
 	const float MaxLength = Tool->GetMaxCableLength();
-	Tool->ReplicatedReelSpeedMax = Tool->UpgradesSpeed.GetMaximumValue(Tool);
 	Tool->GrappleForcePointLocation = AnchorLocation;
 	Tool->GrappleForcePointRotation = AnchorRotation;
 	Tool->bGrappleAttached = true;
@@ -204,81 +199,11 @@ void UGrapplingHookRCO::ServerReportGrappleRetracted_Implementation(AGrapplingHo
 	Tool->OnRep_DesiredCableLength();
 }
 
-void UGrapplingHookRCO::ServerSetDesiredCableLength_Implementation(AGrapplingHookTool* Tool, float NewLength)
-{
-	if (!Tool)
-	{
-		return;
-	}
-	Tool->DesiredCableLength = FMath::Clamp(NewLength, 0.f, Tool->GetMaxCableLength() * 1.5f);
-	Tool->OnRep_DesiredCableLength();
-}
-
-void UGrapplingHookRCO::ServerReportGrappleVelocity_Implementation(AGrapplingHookTool* Tool, const FVector& Velocity)
-{
-	if (!Tool || !Tool->bGrappleAttached)
-	{
-		return;
-	}
-	if (const AFGCharacterPlayer* Character = Tool->GetInstigatorCharacter())
-	{
-		if (UFGCharacterMovementComponent* Movement = Character->GetFGMovementComponent())
-		{
-			Movement->Velocity = Velocity;
-		}
-	}
-}
-
-void UGrapplingHookRCO::ServerSetGrappleConfig_Implementation(AGrapplingHookTool* Tool, float ReelSpeedRatio, float MaxCableLengthRatio, float EjectionSpeedRatio)
-{
-	if (!Tool)
-	{
-		return;
-	}
-	Tool->UpgradesSpeed.ConfigRatio = FMath::Clamp(ReelSpeedRatio, 0.f, 1.f);
-	Tool->UpgradesLength.ConfigRatio = FMath::Clamp(MaxCableLengthRatio, 0.f, 1.f);
-	Tool->UpgradesPower.ConfigRatio = FMath::Clamp(EjectionSpeedRatio, 0.f, 1.f);
-}
-
 void UGrapplingHookRCO::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UGrapplingHookRCO, bDummy);
-}
-
-float FGrapplingHookUpgradesChain::GetActiveValue(const UObject* Context) const
-{
-	return GetActiveValue(Context->GetWorld());
-}
-
-float FGrapplingHookUpgradesChain::GetActiveValue(UWorld* Context) const
-{
-	const float Maximum = GetMaximumValue(Context);
-	return FMath::Lerp(BaseValue, Maximum, FMath::Clamp(ConfigRatio, 0.f, 1.f));
-}
-
-float FGrapplingHookUpgradesChain::GetMaximumValue(const UObject* Context) const
-{
-	return GetMaximumValue(Context->GetWorld());
-}
-
-float FGrapplingHookUpgradesChain::GetMaximumValue(UWorld* Context) const
-{
-	float ActiveValue = BaseValue;
-	const AFGSchematicManager* SchematicManager = AFGSchematicManager::Get(Context);
-	if (!SchematicManager)
-	{
-		return BaseValue;
-	}
-	for (const TTuple<TSubclassOf<UFGSchematic>, float>& Upgrade : Upgrades)
-	{
-		if (Upgrade.Key && SchematicManager->IsSchematicPurchased(Upgrade.Key))
-		{
-			ActiveValue = FMath::Max(ActiveValue, Upgrade.Value);
-		}
-	}
-	return ActiveValue;
 }
 
 AGrapplingHookTool::AGrapplingHookTool()
@@ -337,6 +262,11 @@ void AGrapplingHookTool::Tick(const float DeltaSeconds)
 	}
 	else if (GetNetMode() != NM_DedicatedServer)
 	{
+		// Remote/simulated players: also hide the original grappling-gun mesh (they have no wrist viewmodel).
+		if (HiddenEquipmentComponents.Num() == 0)
+		{
+			HideOriginalEquipmentComponents();
+		}
 		UpdateCableVisual(DeltaSeconds);
 	}
 }
@@ -395,20 +325,6 @@ void AGrapplingHookTool::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AGrapplingHookTool, bGrappleAttached);
 	DOREPLIFETIME(AGrapplingHookTool, GrappleForcePointLocation);
 	DOREPLIFETIME(AGrapplingHookTool, GrappleForcePointRotation);
-	DOREPLIFETIME(AGrapplingHookTool, ReplicatedReelSpeedMax);
-}
-
-void AGrapplingHookTool::ServerTickGrapple_Implementation(const float DeltaSeconds)
-{
-	if (IsLocalInstigator())
-	{
-		return;
-	}
-	if (!bGrappleAttached)
-	{
-		return;
-	}
-	SetClientAuthoritativeMovement(true);
 }
 
 void AGrapplingHookTool::LoadFromItemState_Implementation(const FFGDynamicStruct& itemState)
@@ -433,30 +349,17 @@ void AGrapplingHookTool::Equip(AFGCharacterPlayer* Character)
 	Super::Equip(Character);
 
 	// Hide the original grappling-gun mesh (ToolMesh etc.) owned by the equipment blueprint.
-	if (IsLocalInstigator())
-	{
-		HideOriginalEquipmentComponents();
-	}
+	// Local player sees the wrist viewmodel instead; remote players see the wrist without the old gun.
+	HideOriginalEquipmentComponents();
 
 	BuildWristVisual(Character);
-	if (IsLocalInstigator())
-	{
-		HideOriginalEquipmentComponents();
-	}
-
-	if (HasAuthority())
-	{
-		ReplicatedReelSpeedMax = UpgradesSpeed.GetMaximumValue(this);
-	}
+	HideOriginalEquipmentComponents();
 
 	AFGPlayerController* Controller = Character->GetFGPlayerController();
 	SetInputContextRegistered(Controller, true);
 
 	if (Controller && Controller->IsLocalController())
 	{
-		RefreshGrappleConfig();
-		ReconcileControlsHintMemory();
-
 		CrosshairHighlightWidget = CreateWidget(Controller, CrosshairHighlightWidgetClass);
 		CrosshairHighlightWidget->AddToPlayerScreen(10);
 		CrosshairHighlightWidget->SetVisibility(ESlateVisibility::Hidden);
@@ -484,15 +387,6 @@ void AGrapplingHookTool::Equip(AFGCharacterPlayer* Character)
 		}
 		EnsureVanillaCrosshairHidden();
 
-		if (ControlsHintWidgetClass)
-		{
-			ControlsHintWidget = CreateWidget<UGrappleControlsHintWidget>(Controller, ControlsHintWidgetClass);
-			if (ControlsHintWidget)
-			{
-				ControlsHintWidget->AddToPlayerScreen(9);
-				ControlsHintWidget->SetVisibility(ESlateVisibility::Collapsed);
-			}
-		}
 	}
 }
 
@@ -517,14 +411,6 @@ void AGrapplingHookTool::UnEquip()
 	bCrosshairVisualValid = false;
 	bCrosshairHitVisual = false;
 	RestoreVanillaCrosshair();
-	if (ControlsHintWidget)
-	{
-		ControlsHintWidget->RemoveFromParent();
-		ControlsHintWidget = nullptr;
-	}
-	bWasAttachedForHint = false;
-	bControlsHintVisible = false;
-
 	AbortActiveGrapple();
 	bWristPrimaryHeld = false;
 	bWristGripHeld = false;
@@ -1329,140 +1215,6 @@ void AGrapplingHookTool::RetractGrapple()
 	}
 }
 
-void AGrapplingHookTool::ClientTickGrapple(const float DeltaSeconds)
-{
-	ReassertOwnerState();
-
-	ConfigSnapCheckAccumulator += DeltaSeconds;
-	if (ConfigSnapCheckAccumulator >= 5.0f)
-	{
-		ConfigSnapCheckAccumulator = 0.f;
-		if (ReconcileResearchSnap())
-		{
-			PushConfigToServer();
-		}
-	}
-
-	if (bReelInputThisFrame)
-	{
-		ReelHoldSeconds += DeltaSeconds;
-		if (!bReelHoldCounted && ReelHoldSeconds > 0.7f)
-		{
-			bReelHoldCounted = true;
-			RegisterReelSuccess();
-		}
-	}
-	else
-	{
-		ReelHoldSeconds = 0.f;
-		bReelHoldCounted = false;
-	}
-	bReelInputThisFrame = false;
-
-	if (bExtendInputThisFrame)
-	{
-		ExtendHoldSeconds += DeltaSeconds;
-		if (!bExtendHoldCounted && ExtendHoldSeconds > 0.7f)
-		{
-			bExtendHoldCounted = true;
-			RegisterReelOutSuccess();
-		}
-	}
-	else
-	{
-		ExtendHoldSeconds = 0.f;
-		bExtendHoldCounted = false;
-	}
-	bExtendInputThisFrame = false;
-
-	if (bGrappleAttached && !bWasAttachedForHint)
-	{
-		if (ControlsHintWidget && ShouldShowControlsHint())
-		{
-			bControlsHintVisible = true;
-			ControlsHintWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
-			ControlsHintWidget->PlayShow();
-		}
-	}
-	else if (!bGrappleAttached && bWasAttachedForHint && bControlsHintVisible && ControlsHintWidget)
-	{
-		bControlsHintVisible = false;
-		ControlsHintWidget->PlayHide();
-	}
-	bWasAttachedForHint = bGrappleAttached;
-
-	if (GrappleProjectile && !bLocalAttached)
-	{
-		LocalFlightTime += DeltaSeconds;
-		const float FlightDistance = GetDistanceToGrappleForcePoint();
-		if (FlightDistance > GetMaxCableLength() || LocalFlightTime > 6.f)
-		{
-			RetractGrapple();
-		}
-	}
-
-	if (bLocalAttached)
-	{
-		if (bAnchorIsDynamic && GrappleProjectile)
-		{
-			LocalAnchorLocation = GrappleProjectile->GetActorLocation();
-			GrappleForcePointLocation = LocalAnchorLocation;
-		}
-
-		if (GetDistanceToGrappleForcePoint() - LocalDesiredCableLength >= GetTearingDistance())
-		{
-			RetractGrapple();
-		}
-		else
-		{
-			TickTensionForce(DeltaSeconds);
-
-			if (!HasAuthority())
-			{
-				const AFGCharacterPlayer* VelocityChar = GetInstigatorCharacter();
-				const UFGCharacterMovementComponent* VelocityMove = VelocityChar ? VelocityChar->GetFGMovementComponent() : nullptr;
-				AFGPlayerController* VelocityController = Cast<AFGPlayerController>(GetInstigatorController());
-				UGrapplingHookRCO* VelocityRCO = VelocityController ? VelocityController->GetRemoteCallObjectOfClass<UGrapplingHookRCO>() : nullptr;
-				if (VelocityMove && VelocityRCO)
-				{
-					VelocityRCO->ServerReportGrappleVelocity(this, VelocityMove->Velocity);
-				}
-			}
-
-			if (!FMath::IsNearlyZero(DesiredCableLengthControlQuery))
-			{
-				float TargetLength = LocalDesiredCableLength + DesiredCableLengthControlQuery * DeltaSeconds;
-				if (DesiredCableLengthControlQuery < 0)
-				{
-					TargetLength = FMath::Min(LocalDesiredCableLength,
-						FMath::Max(GetDistanceToGrappleForcePoint() - 600.f, TargetLength));
-				}
-				else
-				{
-					TargetLength = FMath::Min(GetMaxCableLength(), TargetLength);
-				}
-				LocalDesiredCableLength = TargetLength;
-				DesiredCableLength = TargetLength;
-				DesiredCableLengthControlQuery = 0;
-				OnDesiredCableLengthChanged(GetMaxCableLength() > 0 ? LocalDesiredCableLength / GetMaxCableLength() : 0.f);
-
-				if (!HasAuthority())
-				{
-					if (AFGPlayerController* Controller = Cast<AFGPlayerController>(GetInstigatorController()))
-					{
-						if (UGrapplingHookRCO* RCO = Controller->GetRemoteCallObjectOfClass<UGrapplingHookRCO>())
-						{
-							RCO->ServerSetDesiredCableLength(this, LocalDesiredCableLength);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	UpdateCableVisual();
-}
-
 void AGrapplingHookTool::SetClientAuthoritativeMovement(const bool bEnable)
 {
 	if (!HasAuthority() || IsLocalInstigator())
@@ -1969,86 +1721,6 @@ void AGrapplingHookTool::TickWristGrapple(float DeltaSeconds)
 	TickCrosshair();
 }
 
-void AGrapplingHookTool::HandleInput_RetractCable()
-{
-	if (!bGrappleAttached)
-	{
-		return;
-	}
-
-	bReelInputThisFrame = true;
-	DesiredCableLengthControlQuery -= GetCableLengthControlStep();
-}
-
-void AGrapplingHookTool::HandleInput_ExtendCable()
-{
-	if (!bGrappleAttached)
-	{
-		return;
-	}
-
-	bExtendInputThisFrame = true;
-	DesiredCableLengthControlQuery += GetCableLengthControlStep();
-}
-
-void AGrapplingHookTool::TickTensionForce(const float DeltaSeconds)
-{
-	if (!bGrappleAttached)
-	{
-		return;
-	}
-	if (DesiredCableLength <= KINDA_SMALL_NUMBER || GrappleForcePointLocation.IsNearlyZero())
-	{
-		return;
-	}
-
-	const AFGCharacterPlayer* ToolOwner = GetInstigatorCharacter();
-	if (!ToolOwner)
-	{
-		return;
-	}
-	UFGCharacterMovementComponent* Movement = ToolOwner->GetFGMovementComponent();
-	if (!Movement)
-	{
-		return;
-	}
-
-	const float ActualCurrentCableLength = GetDistanceToGrappleForcePoint();
-	const FVector TensionForceDirection = (GetGrappleForcePoint() - ToolOwner->GetActorLocation()).GetSafeNormal();
-
-	if (ActualCurrentCableLength >= DesiredCableLength)
-	{
-		const FVector TensionForce = (-Movement->GetVelocity()).ProjectOnTo(TensionForceDirection);
-
-		FVector TensionDelta = FVector::ZeroVector;
-
-		if (FMath::IsNearlyEqual(FVector::DotProduct(TensionForceDirection, TensionForce.GetSafeNormal()), 1.0f, 1e-06))
-		{
-			const float TimeMultiplier = Movement->MovementMode == MOVE_Walking ? 1 : DeltaSeconds*3;
-			TensionDelta += TensionForce * TimeMultiplier;
-		}
-
-		if (ActualCurrentCableLength > DesiredCableLength)
-		{
-			const float ExcessDistance = FMath::Min(ActualCurrentCableLength - DesiredCableLength, GetTearingDistance());
-			TensionDelta += TensionForceDirection * ExcessDistance * DeltaSeconds * 10;
-		}
-
-		const float NetworkCompensation = HasAuthority() ? 1.f : ClientTensionCompensation;
-		Movement->Velocity += TensionDelta * NetworkCompensation;
-
-		if (Movement->MovementMode == MOVE_Walking)
-		{
-			const float Dot = FMath::Clamp(FVector::DotProduct(Movement->CurrentFloor.HitResult.Normal, TensionForceDirection), -1.0f, 1.0f);
-			if (FMath::Acos(Dot) < (PI/4 - PI/64))
-			{
-				Movement->MovementMode = MOVE_Falling;
-				Movement->CurrentFloor.Clear();
-			}
-		}
-	}
-}
-
 void AGrapplingHookTool::OnGrappleHitSurface(const FHitResult& HitResult)
 {
 	if (WristState != EWristGrappleState::Flying || !GrappleProjectile)
@@ -2102,196 +1774,9 @@ void AGrapplingHookTool::OnGrappleHitSurface(const FHitResult& HitResult)
 	OnGrappleAttached();
 }
 
-float AGrapplingHookTool::GetDistanceToGrappleForcePoint() const
-{
-	const AFGCharacterPlayer* ToolOwner = GetInstigatorCharacter();
-	if (!ToolOwner)
-	{
-		return 0;
-	}
-	if (!bGrappleAttached && !GrappleProjectile)
-	{
-		return 0;
-	}
-
-	// TODO: Implement support for cable turns
-	return FVector::Distance(ToolOwner->GetActorLocation(), GetGrappleForcePoint());
-}
-
-FVector AGrapplingHookTool::GetGrappleForcePoint() const
-{
-	if (bGrappleAttached && !GrappleForcePointLocation.IsNearlyZero())
-	{
-		return GrappleForcePointLocation;
-	}
-
-	// TODO: Implement support for cable turns
-	if (GrappleProjectile)
-	{
-		return GrappleProjectile->GetActorLocation();
-	}
-
-	if (RootComponent)
-	{
-		return RootComponent->GetComponentLocation();
-	}
-	return GetActorLocation();
-}
-
-float AGrapplingHookTool::GetDesiredCableLengthQueries() const
-{
-	return DesiredCableLengthControlQuery;
-}
-
-float AGrapplingHookTool::GetCableLengthControlStep() const
-{
-	const float Maximum = (!HasAuthority() && ReplicatedReelSpeedMax > 0.f)
-		? ReplicatedReelSpeedMax
-		: UpgradesSpeed.GetMaximumValue(this);
-	return FMath::Lerp(UpgradesSpeed.BaseValue, Maximum, FMath::Clamp(UpgradesSpeed.ConfigRatio, 0.f, 1.f));
-}
-
 float AGrapplingHookTool::GetMaxCableLength() const
 {
 	return WristMaxRange;
-}
-
-float AGrapplingHookTool::GetTearingDistance() const
-{
-	return UpgradesDurability.GetActiveValue(this);
-}
-
-float AGrapplingHookTool::GetInitialHookVelocity() const
-{
-	return WristFireSpeed;
-}
-
-void AGrapplingHookTool::SetGrappleConfig(float NewReelSpeedRatio, float NewMaxCableLengthRatio, float NewEjectionSpeedRatio)
-{
-	UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-
-	Config->ReelSpeedRatio = FMath::Clamp(NewReelSpeedRatio, 0.f, 1.f);
-	Config->MaxCableLengthRatio = FMath::Clamp(NewMaxCableLengthRatio, 0.f, 1.f);
-	Config->EjectionSpeedRatio = FMath::Clamp(NewEjectionSpeedRatio, 0.f, 1.f);
-
-	Config->ReelSpeedMaxSeen = UpgradesSpeed.GetMaximumValue(this);
-	Config->MaxCableLengthMaxSeen = UpgradesLength.GetMaximumValue(this);
-	Config->EjectionSpeedMaxSeen = UpgradesPower.GetMaximumValue(this);
-
-	Config->Persist();
-	ApplyConfigRatios();
-	PushConfigToServer();
-}
-
-void AGrapplingHookTool::RefreshGrappleConfig()
-{
-	ReconcileResearchSnap();
-	ApplyConfigRatios();
-	PushConfigToServer();
-}
-
-void AGrapplingHookTool::PushConfigToServer()
-{
-	if (HasAuthority())
-	{
-		return;
-	}
-	if (AFGPlayerController* Controller = Cast<AFGPlayerController>(GetInstigatorController()))
-	{
-		if (UGrapplingHookRCO* RCO = Controller->GetRemoteCallObjectOfClass<UGrapplingHookRCO>())
-		{
-			RCO->ServerSetGrappleConfig(this, UpgradesSpeed.ConfigRatio, UpgradesLength.ConfigRatio, UpgradesPower.ConfigRatio);
-		}
-	}
-}
-
-bool AGrapplingHookTool::ReconcileResearchSnap()
-{
-	UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	bool bChanged = false;
-
-	auto Snap = [this, &bChanged](const FGrapplingHookUpgradesChain& Chain, float& Ratio, float& MaxSeen)
-	{
-		const float CurrentMax = Chain.GetMaximumValue(this);
-		if (CurrentMax > MaxSeen + KINDA_SMALL_NUMBER)
-		{
-			Ratio = 1.f;
-			MaxSeen = CurrentMax;
-			bChanged = true;
-		}
-	};
-
-	Snap(UpgradesSpeed, Config->ReelSpeedRatio, Config->ReelSpeedMaxSeen);
-	Snap(UpgradesLength, Config->MaxCableLengthRatio, Config->MaxCableLengthMaxSeen);
-	Snap(UpgradesPower, Config->EjectionSpeedRatio, Config->EjectionSpeedMaxSeen);
-
-	if (bChanged)
-	{
-		Config->Persist();
-		ApplyConfigRatios();
-	}
-
-	return bChanged;
-}
-
-void AGrapplingHookTool::ApplyConfigRatios()
-{
-	const UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	UpgradesSpeed.ConfigRatio = FMath::Clamp(Config->ReelSpeedRatio, 0.f, 1.f);
-	UpgradesLength.ConfigRatio = FMath::Clamp(Config->MaxCableLengthRatio, 0.f, 1.f);
-	UpgradesPower.ConfigRatio = FMath::Clamp(Config->EjectionSpeedRatio, 0.f, 1.f);
-}
-
-bool AGrapplingHookTool::ShouldShowControlsHint() const
-{
-	const UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	return Config->ControlsHintReelSuccesses < UGrappleLocalConfig::ControlsHintReelInTarget
-		|| Config->ControlsHintReelOutSuccesses < UGrappleLocalConfig::ControlsHintReelOutTarget;
-}
-
-void AGrapplingHookTool::RegisterReelSuccess()
-{
-	UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	if (Config->ControlsHintReelSuccesses < UGrappleLocalConfig::ControlsHintReelInTarget)
-	{
-		Config->ControlsHintReelSuccesses++;
-		Config->Persist();
-		if (ControlsHintWidget)
-		{
-			ControlsHintWidget->NotifyTutorialProgress();
-		}
-	}
-}
-
-void AGrapplingHookTool::RegisterReelOutSuccess()
-{
-	UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	if (Config->ControlsHintReelOutSuccesses < UGrappleLocalConfig::ControlsHintReelOutTarget)
-	{
-		Config->ControlsHintReelOutSuccesses++;
-		Config->Persist();
-		if (ControlsHintWidget)
-		{
-			ControlsHintWidget->NotifyTutorialProgress();
-		}
-	}
-}
-
-void AGrapplingHookTool::ReconcileControlsHintMemory()
-{
-	UGrappleLocalConfig* Config = UGrappleLocalConfig::Get();
-	const FDateTime Now = FDateTime::UtcNow();
-	if (Config->ControlsHintLastPlayUtcTicks > 0)
-	{
-		const FDateTime LastPlay = FDateTime(Config->ControlsHintLastPlayUtcTicks);
-		if (Now - LastPlay > FTimespan::FromDays(30.0))
-		{
-			Config->ControlsHintReelSuccesses = 0;
-			Config->ControlsHintReelOutSuccesses = 0;
-		}
-	}
-	Config->ControlsHintLastPlayUtcTicks = Now.GetTicks();
-	Config->Persist();
 }
 
 USceneComponent* AGrapplingHookTool::GetLocalCableAttachComponent() const

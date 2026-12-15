@@ -15,7 +15,6 @@ class UFGCharacterMovementComponent;
 class UFGInputMappingContext;
 class AFGPlayerController;
 class UFGEnhancedInputComponent;
-class UGrappleControlsHintWidget;
 class UGrappleRecoilCameraModifier;
 class UImage;
 class UTexture2D;
@@ -36,43 +35,12 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerReportGrappleRetracted(AGrapplingHookTool* Tool, const FVector& ReleaseVelocity);
 
-	UFUNCTION(Server, Reliable)
-	void ServerSetDesiredCableLength(AGrapplingHookTool* Tool, float NewLength);
-
-	UFUNCTION(Server, Unreliable)
-	void ServerReportGrappleVelocity(AGrapplingHookTool* Tool, const FVector& Velocity);
-
-	UFUNCTION(Server, Reliable)
-	void ServerSetGrappleConfig(AGrapplingHookTool* Tool, float ReelSpeedRatio, float MaxCableLengthRatio, float EjectionSpeedRatio);
-
 private:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
 	UPROPERTY(Replicated)
 	bool bDummy = true;
-};
-
-USTRUCT(BlueprintType)
-struct FGrapplingHookUpgradesChain
-{
-	GENERATED_BODY()
-
-public:
-	float GetActiveValue(const UObject* Context) const;
-	float GetActiveValue(UWorld* Context) const;
-
-	float GetMaximumValue(const UObject* Context) const;
-	float GetMaximumValue(UWorld* Context) const;
-
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BaseValue = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TMap<TSubclassOf<UFGSchematic>, float> Upgrades;
-
-	UPROPERTY(BlueprintReadOnly)
-	float ConfigRatio = 1.f;
 };
 
 UCLASS(Abstract)
@@ -151,62 +119,15 @@ public:
 
 	void RetractGrapple();
 
-	UFUNCTION(BlueprintCallable, Category="Grapple|Config")
-	void SetGrappleConfig(float NewReelSpeedRatio, float NewMaxCableLengthRatio, float NewEjectionSpeedRatio);
-
-	UFUNCTION(BlueprintCallable, Category="Grapple|Config")
-	void RefreshGrappleConfig();
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetReelSpeedRatio() const { return UpgradesSpeed.ConfigRatio; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetMaxCableLengthRatio() const { return UpgradesLength.ConfigRatio; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetEjectionSpeedRatio() const { return UpgradesPower.ConfigRatio; }
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetReelSpeedValue() const { return UpgradesSpeed.GetActiveValue(this); }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetMaxCableLengthValue() const { return UpgradesLength.GetActiveValue(this); }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetEjectionSpeedValue() const { return UpgradesPower.GetActiveValue(this); }
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetReelSpeedMaximum() const { return UpgradesSpeed.GetMaximumValue(this); }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetMaxCableLengthMaximum() const { return UpgradesLength.GetMaximumValue(this); }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetEjectionSpeedMaximum() const { return UpgradesPower.GetMaximumValue(this); }
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetReelSpeedBase() const { return UpgradesSpeed.BaseValue; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetMaxCableLengthBase() const { return UpgradesLength.BaseValue; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") float GetEjectionSpeedBase() const { return UpgradesPower.BaseValue; }
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") bool IsReelSpeedTunable() const { return UpgradesSpeed.GetMaximumValue(this) > UpgradesSpeed.BaseValue + KINDA_SMALL_NUMBER; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") bool IsMaxCableLengthTunable() const { return UpgradesLength.GetMaximumValue(this) > UpgradesLength.BaseValue + KINDA_SMALL_NUMBER; }
-	UFUNCTION(BlueprintPure, Category="Grapple|Config") bool IsEjectionSpeedTunable() const { return UpgradesPower.GetMaximumValue(this) > UpgradesPower.BaseValue + KINDA_SMALL_NUMBER; }
-
-	UFUNCTION(BlueprintPure, Category="Grapple|Hint") bool ShouldShowControlsHint() const;
-
-	UFUNCTION(Server, Unreliable)
-	void ServerTickGrapple(float DeltaSeconds);
-	UFUNCTION()
-	void ClientTickGrapple(float DeltaSeconds);
-
 	UFUNCTION()
 	void HandleInput_PrimaryFire();
 	UFUNCTION()
 	void HandleInput_PrimaryFireReleased();
-	UFUNCTION()
-	void HandleInput_RetractCable();
-	UFUNCTION()
-	void HandleInput_ExtendCable();
-
-	void TickTensionForce(float DeltaSeconds);
-
 	void UpdateDeathState();
 
 protected:
 	UFUNCTION()
 	void OnGrappleHitSurface(const FHitResult& HitResult);
-
-	float GetDistanceToGrappleForcePoint() const;
-	UFUNCTION(BlueprintPure)
-	FVector GetGrappleForcePoint() const;
-
-	UFUNCTION(BlueprintPure)
-	float GetDesiredCableLengthQueries() const;
 
 	UFUNCTION(BlueprintImplementableEvent)
 	void OnGrappleFired();
@@ -220,10 +141,7 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent)
 	void OnDesiredCableLengthChanged(float NewRatio);
 
-	float GetCableLengthControlStep() const;
 	float GetMaxCableLength() const;
-	float GetTearingDistance() const;
-	float GetInitialHookVelocity() const;
 
 	UFUNCTION(BlueprintNativeEvent)
 	USceneComponent* GetCableAttachComponent() const;
@@ -236,28 +154,11 @@ protected:
 	TObjectPtr<UFGInputMappingContext> GrappleInputContext = nullptr;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category=Input)
 	TObjectPtr<UInputAction> PrimaryFireAction = nullptr;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category=Input)
-	TObjectPtr<UInputAction> RetractCableAction = nullptr;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category=Input)
-	TObjectPtr<UInputAction> ExtendCableAction = nullptr;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple")
 	TSubclassOf<UUserWidget> CrosshairHighlightWidgetClass;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple")
-	TSubclassOf<UGrappleControlsHintWidget> ControlsHintWidgetClass;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Projectile")
 	TSubclassOf<AGrappleProjectile> GrappleProjectileClass = nullptr;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Upgrades")
-	FGrapplingHookUpgradesChain UpgradesLength;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Upgrades")
-	FGrapplingHookUpgradesChain UpgradesPower;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Upgrades")
-	FGrapplingHookUpgradesChain UpgradesSpeed;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Upgrades")
-	FGrapplingHookUpgradesChain UpgradesDurability;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Grapple|Cable")
 	FName CableAttachComponentSocket;
@@ -404,9 +305,6 @@ private:
 	UPROPERTY(Transient, Replicated)
 	FRotator GrappleForcePointRotation = FRotator::ZeroRotator;
 
-	UPROPERTY(Transient, Replicated)
-	float ReplicatedReelSpeedMax = -1.f;
-
 	bool bLocalProjectileActive = false;
 	bool bLocalAttached = false;
 	bool bAnchorIsDynamic = false;
@@ -419,8 +317,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AGrappleProjectile> GrappleProjectile = nullptr;
-
-	float DesiredCableLengthControlQuery = 0;
 
 	bool bInputsBound = false;
 
@@ -447,26 +343,4 @@ private:
 
 	TWeakObjectPtr<AFGHUD> HiddenVanillaCrosshairHUD;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UGrappleControlsHintWidget> ControlsHintWidget;
-
-	void ApplyConfigRatios();
-	void PushConfigToServer();
-
-	bool ReconcileResearchSnap();
-
-	float ConfigSnapCheckAccumulator = 0.f;
-
-	void ReconcileControlsHintMemory();
-	void RegisterReelSuccess();
-	void RegisterReelOutSuccess();
-
-	bool bWasAttachedForHint = false;
-	bool bControlsHintVisible = false;
-	bool bReelInputThisFrame = false;
-	float ReelHoldSeconds = 0.f;
-	bool bReelHoldCounted = false;
-	bool bExtendInputThisFrame = false;
-	float ExtendHoldSeconds = 0.f;
-	bool bExtendHoldCounted = false;
 };
