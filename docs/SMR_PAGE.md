@@ -10,7 +10,7 @@
 
 ## Short description
 
-A DRG-style wrist-mounted grappling hook for Satisfactory. Point, hold and zip up to 100 m — single-player only. Fork of Asdolg's original AsgGrapplingHook.
+A DRG-style wrist grapple for Satisfactory. Hold click to zip 100 m. Single-player only. Fork of Asdolg's AsgGrapplingHook.
 
 ## Icon
 
@@ -27,6 +27,8 @@ https://github.com/4sDriven/WristGrapple
 ## Full description (Markdown)
 
 ```markdown
+![WristGrapple](https://raw.githubusercontent.com/4sDriven/WristGrapple/main/docs/cover_wristgrapple.png)
+
 # WristGrapple
 
 A DRG-style wrist grappling bracer for Satisfactory. No gun in your hands, no extra keybinds — just slap a chunky yellow-and-black bracer on your forearm, point at something, hold left click, and let it reel you across the map.

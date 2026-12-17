@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
+	"Version": 2,
 	"VersionName": "2.0.0",
 	"FriendlyName": "WristGrapple",
 	"Description": "A DRG-style wrist-mounted grappling hook for Satisfactory: hold fire to zip up to 100 m. Single-player only. A fork of Asdolg's original AsgGrapplingHook.",
