@@ -6,7 +6,7 @@ import json, math
 import numpy as np
 
 V4 = r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\v4'
-OUT = r'D:\SatisfactoryModding\StarterProject\Mods\AsgGrapplingHook\Source\AsgGrapplingHook\Private\Equipment\GrappleViewmodelMotion.cpp'
+OUT = r'D:\SatisfactoryModding\StarterProject\Mods\WristGrapple\Source\WristGrapple\Private\Equipment\GrappleViewmodelMotion.cpp'
 d = json.load(open(V4 + r'\ref_curves.json', encoding='utf-8'))
 # Equip reference clips (OneHandEquipmentEquip_01 etc.) are dumped separately by dump_equip_curves.py.
 d.update(json.load(open(V4 + r'\equip_curves.json', encoding='utf-8')))

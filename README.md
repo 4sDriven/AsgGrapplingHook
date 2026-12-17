@@ -24,8 +24,8 @@
 - **Fire**：游戏原版射棒枪发射音（`Play_T_RebarGun_Fire`）。
 - **Retract / pull reel loop**：*FISHING REEL_Heavy Fishing Reel Sound Effect (SFX).wav* by **GuntherDorksen**, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), source: https://freesound.org/s/328060/ （已裁剪为无缝循环，运行时随机音高）。
 - **Reset ding**：*GUNMech_M1 GARAND CLIP EJECT_MP.wav* by **MPierluissi**, CC0, source: https://freesound.org/s/460848/ （已裁剪）。
-- 原版 mod：**Asdolg** — https://github.com/AsdolgTheMaker/Satisfactory-AsgGrapplingHook （原仓库未附许可证；本改版版权与再分发事宜以原作者为准）。
+- 原版 mod：**Asdolg** — https://github.com/AsdolgTheMaker/Satisfactory-AsgGrapplingHook （原作者已同意二开并已添加 [WTFPL 许可证](https://github.com/AsdolgTheMaker/Satisfactory-AsgGrapplingHook/blob/main/LICENSE)；本改版版权与再分发事宜以原作者为准）。
 
 ## 源码
 
-https://github.com/4sDriven/AsgGrapplingHook
+https://github.com/4sDriven/WristGrapple

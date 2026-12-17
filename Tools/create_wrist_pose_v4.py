@@ -3,7 +3,7 @@ import json, unreal
 V4 = r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\v4'
 pose = json.load(open(V4 + r'\pose.json'))
 SRC = '/Game/FactoryGame/Character/Player/Animation/FirstPerson/OneHandEquipmentIdle_01'
-DST = '/AsgGrapplingHook/Anim/ASG_WristPose'
+DST = '/WristGrapple/Anim/ASG_WristPose'
 out = {}
 
 tracks = {
@@ -20,7 +20,7 @@ tracks.update(pose['bones'])
 zero_translation_bones = {'ik_hand_root', 'ik_hand_gun', 'clavicle_r'}
 
 eal = unreal.EditorAssetLibrary
-unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/AsgGrapplingHook/Anim'], force_rescan=True)
+unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/WristGrapple/Anim'], force_rescan=True)
 try:
     seq = None
     try:

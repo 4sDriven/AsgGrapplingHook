@@ -1,6 +1,6 @@
 import json, unreal
 
-MAT_DEST = '/AsgGrapplingHook/Materials/WristV4'
+MAT_DEST = '/WristGrapple/Materials/WristV4'
 RESULT = r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\v4\palette-result.json'
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary

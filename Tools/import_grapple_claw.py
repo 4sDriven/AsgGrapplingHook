@@ -1,8 +1,8 @@
 import json, unreal
 
 SRC = r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\v4'
-MESH_DEST = '/AsgGrapplingHook/Meshes/GrappleClaw'
-MAT_SRC = '/AsgGrapplingHook/Materials/WristV4'
+MESH_DEST = '/WristGrapple/Meshes/GrappleClaw'
+MAT_SRC = '/WristGrapple/Materials/WristV4'
 NAME = 'SM_GrappleClaw'
 RESULT = SRC + r'\import-claw-result.json'
 

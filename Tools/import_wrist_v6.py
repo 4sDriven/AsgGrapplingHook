@@ -1,8 +1,8 @@
 import json, unreal
 
 SRC = r'D:\Common\Data\agents\temp\satisfactory-mods\concepts\v4'
-MESH_DEST = '/AsgGrapplingHook/Meshes/WristV4'
-MAT_SRC = '/AsgGrapplingHook/Materials/WristV4'
+MESH_DEST = '/WristGrapple/Meshes/WristV4'
+MAT_SRC = '/WristGrapple/Materials/WristV4'
 RESULT = SRC + r'\import-v6-result.json'
 
 eal = unreal.EditorAssetLibrary
